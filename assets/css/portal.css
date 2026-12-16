@@ -105,3 +105,13 @@ footer.site-footer{color:var(--muted);font-size:13px;text-align:center;padding:3
 }
 .news-image{text-decoration:none;}
 .btn-ksl,.btn-ksl-outline{display:inline-flex;align-items:center;justify-content:center;min-height:42px;}
+.match-snippet{font-size:12.5px;line-height:1.5;color:var(--muted);background:rgba(212,175,55,.12);border-radius:10px;padding:8px 10px;margin-top:8px;}
+.match-label{display:block;font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--ksl-blue);margin-bottom:2px;}
+[data-theme="dark"] .match-label{color:#8fb8ff;}
+[data-theme="dark"] mark{background:#6b5a12;color:#fff;}
+
+/* OCR text panel */
+.ocr-panel summary{cursor:pointer;font-weight:600;color:var(--ksl-blue);}
+[data-theme="dark"] .ocr-panel summary{color:#8fb8ff;}
+.ocr-text{white-space:pre-wrap;font-family:Georgia,'Noto Serif Devanagari',serif;font-size:14px;line-height:1.7;max-height:480px;overflow:auto;background:rgba(0,56,113,.04);border-radius:10px;padding:14px;margin-top:10px;}
+

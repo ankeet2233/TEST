@@ -1,15 +1,20 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-require_admin();
+$me = require_login('viewer');
 
-$username = $_SESSION['username'];
+$username = $me['username'];
 
 /* Only these pages may be loaded in the content frame */
-$pages = [
-    'dashboard' => ['Dashboard',        'fa-home'],
-    'upload'    => ['Upload Documents', 'fa-upload'],
-    'documents' => ['Documents',        'fa-folder-open'],
+/* Only these pages may be loaded in the content frame; each needs a minimum role */
+$allPages = [
+    'dashboard' => ['Dashboard',        'fa-home',        'viewer'],
+    'upload'    => ['Upload Documents', 'fa-upload',      'editor'],
+    'documents' => ['Documents',        'fa-folder-open', 'viewer'],
+    'users'     => ['Staff Accounts',   'fa-users',       'admin'],
+    'log'       => ['Activity Log',     'fa-list-check',  'admin'],
+    'account'   => ['My Account',       'fa-user-gear',   'viewer'],
 ];
+$pages = array_filter($allPages, fn($p) => can($p[2]));
 $current = $_GET['content'] ?? 'dashboard';
 if (!isset($pages[$current])) {
     $current = 'dashboard';
@@ -27,6 +32,16 @@ if ($current === 'dashboard') {
     $topPapers = db_all("SELECT newspaper, COUNT(*) AS total FROM uploads WHERE newspaper IS NOT NULL AND newspaper <> '' GROUP BY newspaper ORDER BY total DESC LIMIT 5");
     $recent    = db_all('SELECT id, title, created_at FROM uploads ORDER BY id DESC LIMIT 6');
     $popular   = db_all('SELECT id, title, views FROM uploads WHERE views > 0 ORDER BY views DESC LIMIT 6');
+
+    /* OCR queue */
+    $ocrCounts = [];
+    foreach (db_all('SELECT ocr_status, COUNT(*) AS c FROM uploads GROUP BY ocr_status') as $r) {
+        $ocrCounts[$r['ocr_status']] = (int)$r['c'];
+    }
+    $ocrReady = ocr_available();
+
+    /* Latest staff activity (admins only) */
+    $activity = can('admin') ? db_all('SELECT username, action, summary, created_at FROM audit_log ORDER BY id DESC LIMIT 8') : [];
 
     /* Documents per publication month, last 12 months (for the chart) */
     $monthly = [];
@@ -324,6 +339,16 @@ iframe{
 .recent-row a{color:#003871;text-decoration:none;font-weight:500;}
 .recent-row span{color:#7a8597;font-size:12px;white-space:nowrap;}
 .empty{color:#7a8597;font-size:14px;padding:10px 0;}
+.ocr-stats{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px;}
+.ocr-pill{font-size:13px;padding:6px 12px;border-radius:20px;background:#eef1f6;color:#5f6878;}
+.ocr-done{background:#e8f7ee;color:#1e7b45;}
+.ocr-manual{background:#efe7fa;color:#6a1b9a;}
+.ocr-failed{background:#fdecea;color:#b3261e;}
+.ocr-empty{background:#fff8e1;color:#8a6d00;}
+.ocr-run{background:#003871;color:#fff;border:none;border-radius:10px;padding:10px 16px;font-weight:600;cursor:pointer;font-family:inherit;}
+.ocr-run[disabled]{opacity:.6;cursor:wait;}
+.ocr-progress{height:8px;background:#eef1f6;border-radius:6px;overflow:hidden;margin-top:12px;}
+.ocr-progress div{height:100%;width:0;background:#1e7b45;transition:width .3s;}
 .menu-btn{display:none;background:none;border:none;font-size:22px;color:#003871;cursor:pointer;}
 @media(max-width:900px){
     body{flex-direction:column;height:auto;overflow:auto;}
@@ -344,7 +369,7 @@ iframe{
         <img src="logo/ksl_logo1.png" alt="KSL logo">
         <h2>KSL Admin Panel</h2>
     </div>
-    <div class="user-box">👤 <?= e($username) ?></div>
+    <div class="user-box">👤 <?= e($username) ?><div style="margin-top:6px"><?= role_badge($me['role']) ?></div></div>
 
     <?php foreach ($pages as $key => [$label, $icon]): ?>
         <a href="?content=<?= e($key) ?>" class="<?= $current === $key ? 'active' : '' ?>">
@@ -383,6 +408,24 @@ iframe{
                 <?php if ($sub): ?><div class="stat-sub"><?= e($sub) ?></div><?php endif; ?>
             </div>
             <?php endforeach; ?>
+        </div>
+
+        <div class="chart-card ocr-card">
+            <div class="table-title">📝 Text search inside scans (OCR)</div>
+            <?php if (!$ocrReady): ?>
+                <p class="empty">OCR is <strong>not installed</strong> on this server, so scans cannot be searched by their contents yet. Install Tesseract (see the README), then documents waiting below are processed automatically.</p>
+            <?php endif; ?>
+            <div class="ocr-stats">
+                <?php foreach (OCR_STATUSES as $k => $label): ?>
+                    <span class="ocr-pill ocr-<?= e($k) ?>"><?= e($label) ?>: <strong id="ocr-count-<?= e($k) ?>"><?= (int)($ocrCounts[$k] ?? 0) ?></strong></span>
+                <?php endforeach; ?>
+            </div>
+            <?php if ($ocrReady && can('editor') && ($ocrCounts['pending'] ?? 0) > 0): ?>
+                <button type="button" class="ocr-run" id="ocrRun">▶ Read text of <?= (int)$ocrCounts['pending'] ?> waiting document(s) now</button>
+                <div class="ocr-progress" id="ocrProgress" hidden><div></div></div>
+                <div class="empty" id="ocrMsg"></div>
+                <input type="hidden" id="csrf" value="<?= e(csrf_token()) ?>">
+            <?php endif; ?>
         </div>
 
         <div class="chart-card">
@@ -430,7 +473,56 @@ iframe{
                 <?php endforeach; ?>
                 <?php if (!$popular): ?><div class="empty">No views recorded yet.</div><?php endif; ?>
             </div>
+
+            <?php if (can('admin')): ?>
+            <div class="table-card">
+                <div class="table-title">🧾 Latest Staff Activity <a href="?content=log" style="font-size:12px;margin-left:8px">see all →</a></div>
+                <?php foreach ($activity as $a): ?>
+                    <div class="recent-row">
+                        <div><strong><?= e($a['username']) ?></strong> · <?= e($a['summary'] ?: (AUDIT_ACTIONS[$a['action']] ?? $a['action'])) ?></div>
+                        <span><?= e(date('j M, H:i', strtotime($a['created_at']))) ?></span>
+                    </div>
+                <?php endforeach; ?>
+                <?php if (!$activity): ?><div class="empty">No activity yet.</div><?php endif; ?>
+            </div>
+            <?php endif; ?>
         </div>
+
+        <script>
+        /* Process the OCR queue one document at a time, with progress */
+        (function () {
+            var btn = document.getElementById('ocrRun');
+            if (!btn) return;
+            btn.addEventListener('click', function () {
+                btn.disabled = true;
+                var bar = document.getElementById('ocrProgress'), msg = document.getElementById('ocrMsg');
+                bar.hidden = false;
+                fetch('ocr.php?pending=1', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (q) {
+                    var ids = q.ids, done = 0, ok = 0;
+                    function next() {
+                        if (!ids.length) {
+                            msg.textContent = '✔ Finished: ' + ok + ' of ' + done + ' document(s) now have searchable text.';
+                            btn.textContent = 'Done'; setTimeout(function () { location.reload(); }, 1500);
+                            return;
+                        }
+                        var id = ids.shift();
+                        msg.textContent = 'Reading document #' + id + '… (' + (done + 1) + ' of ' + (done + ids.length + 1) + ')';
+                        var fd = new FormData(); fd.append('id', id); fd.append('csrf', document.getElementById('csrf').value);
+                        fetch('ocr.php', { method: 'POST', body: fd, credentials: 'same-origin' })
+                            .then(function (r) { return r.json(); })
+                            .then(function (j) { if (j.status === 'done') ok++; })
+                            .catch(function () {})
+                            .finally(function () {
+                                done++;
+                                bar.firstElementChild.style.width = Math.round(100 * done / (done + ids.length)) + '%';
+                                next();
+                            });
+                    }
+                    next();
+                });
+            });
+        })();
+        </script>
 
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
         <script>

@@ -35,6 +35,22 @@ $config = [
 
     // Public listing
     'per_page'      => 16,
+
+    // Thumbnails (stored in admin/uploads/thumbs/)
+    'thumb_width'   => 480,
+    'thumb_quality' => 78,
+    // Missing thumbnails are made while a page loads, at most this many per request
+    'thumb_lazy_per_request' => 6,
+
+    // OCR / text extraction. Leave the paths as plain names if the programs are
+    // on the PATH, or give full paths, e.g. 'C:\\Program Files\\Tesseract-OCR\\tesseract.exe'
+    'ocr_enabled'   => true,
+    'tesseract_bin' => getenv('TESSERACT_BIN') ?: 'tesseract',
+    'pdftotext_bin' => getenv('PDFTOTEXT_BIN') ?: 'pdftotext',   // poppler-utils
+    'pdftoppm_bin'  => getenv('PDFTOPPM_BIN') ?: 'pdftoppm',     // poppler-utils (PDF thumbnails + scanned PDFs)
+    'ocr_langs'     => 'eng+nep',    // only installed languages are used
+    'ocr_max_pdf_pages' => 30,
+    'ocr_timeout'   => 180,          // seconds per file
 ];
 
 $local = __DIR__ . '/config.local.php';

@@ -12,8 +12,9 @@ $pageTitle = $pageTitle ?? 'KSL Library Portal';
 <link rel="icon" href="logo/ksl_logo1.png">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <?php foreach ($extraHead ?? [] as $tag) echo $tag, "\n"; ?>
-<link href="assets/css/portal.css?v=2" rel="stylesheet">
-<script src="assets/js/portal.js?v=2"></script>
+<link href="assets/css/portal.css?v=3" rel="stylesheet">
+<link href="assets/css/pdf-viewer.css?v=1" rel="stylesheet">
+<script src="assets/js/portal.js?v=3"></script>
 </head>
 <body>
 <a href="#main" class="skip-link">Skip to content</a>

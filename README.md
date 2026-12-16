@@ -5,13 +5,16 @@ Visitors browse, search, view, cite and download cuttings; library staff manage
 them from the admin panel (`/admin`).
 
 Plain PHP 8.1+ and MySQL/MariaDB — no build step, no Composer packages.
+Optional server programs: **Tesseract** (OCR) and **poppler-utils** (PDF text and PDF thumbnails).
 
 ## Setup
 
 1. **Database**
    - New install: `mysql -u root -p < database/schema.sql`
-   - Existing install (created before this update): back up first, then
-     `mysql -u root -p library < database/migrate_existing.sql`
+   - Existing install: back up first, then run the upgrades you haven't run yet, in order:
+     `mysql -u root -p library < database/migrate_existing.sql` (first update) and
+     `mysql -u root -p library < database/migrate_002_roles_ocr_thumbs.sql` (roles, activity log, OCR).
+     Existing staff accounts become Administrators.
      (adds `description`, `views`, `created_at`, indexes, the `login_attempts`
      table, and renames "Himalayan Times" to "The Himalayan Times" so the
      public filter matches).
@@ -20,14 +23,27 @@ Plain PHP 8.1+ and MySQL/MariaDB — no build step, no Composer packages.
    `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME` environment variables).
    This file is git-ignored. Use a dedicated MySQL user, not `root`.
 3. **Admin account** – `php admin/create_admin.php <username>` (prompts for the
-   password; re-run it to reset a password).
-4. **PHP extensions**: `mysqli`, `fileinfo`, `zip`. For large scans raise
+   password; re-run it to reset a password). Other staff accounts are created
+   in the admin panel under **Staff Accounts**.
+4. **OCR and thumbnails** (optional but recommended):
+   - Linux: `sudo apt install tesseract-ocr tesseract-ocr-nep poppler-utils`
+   - Windows: install Tesseract from https://github.com/UB-Mannheim/tesseract/wiki
+     (tick the Nepali language) and poppler for Windows, then put the full paths
+     in `includes/config.local.php` as `tesseract_bin`, `pdftotext_bin`, `pdftoppm_bin`.
+   - Then, once: `php admin/tools/regenerate_thumbnails.php` and
+     `php admin/tools/ocr_worker.php` (reads the text of all existing documents).
+   - New uploads are read automatically right after uploading. Anything left
+     waiting can be processed from the dashboard button, or by a scheduled task
+     running `php admin/tools/ocr_worker.php` every few minutes.
+   - Without Tesseract everything else still works; documents simply stay
+     "Waiting" for OCR. Without poppler, PDF cards show an icon instead of a preview.
+5. **PHP extensions**: `mysqli`, `fileinfo`, `zip`, `gd` (thumbnails), `exif` (photo rotation). For large scans raise
    `upload_max_filesize` / `post_max_size` in `php.ini` (default limit in the
    app is 20 MB per file, see `includes/config.php`).
-5. **Apache**: the bundled `.htaccess` files block `includes/`, `database/`,
-   `admin/partials/` and stop scripts from running in `admin/uploads/`.
+6. **Apache**: the bundled `.htaccess` files block `includes/`, `database/`,
+   `admin/partials/`, `admin/tools/` and stop scripts from running in `admin/uploads/`.
    On Nginx add equivalent `deny` rules.
-6. Enable the git pre-commit hook once per clone: `git config core.hooksPath .githooks`
+7. Enable the git pre-commit hook once per clone: `git config core.hooksPath .githooks`
 
 Local test server: `php -S localhost:8080` from the project root.
 
@@ -39,9 +55,11 @@ view.php             document viewer, citation, related cuttings
 download.php         public download (single file or ZIP)
 includes/            config, DB helpers, auth/CSRF, shared layout
 assets/              public CSS / JS / icons
-admin/               login, dashboard, upload, edit, documents, view, download
+admin/               login, dashboard, upload, edit, documents, view, download,
+                     users (staff accounts), log (activity), account, ocr (JSON)
+admin/tools/         command-line scripts: OCR worker, thumbnail rebuild
 admin/partials/      shared upload/edit form
-admin/uploads/       stored files
+admin/uploads/       stored files (thumbs/ holds generated previews, not in git)
 database/            schema.sql + migrate_existing.sql
 .github/workflows/   CI: php -l on PHP 8.1 and 8.3
 .githooks/           pre-commit: php -l on staged files, blocks secrets/debug
@@ -91,9 +109,46 @@ database/            schema.sql + migrate_existing.sql
 - Dashboard: total views, "added this month", Chart.js chart of documents per month, recently uploaded, most viewed; active menu highlighting; mobile menu
 - Documents list: bulk delete, CSV export of the current filter (Excel-friendly UTF-8), views and file counts, edit button
 
+## Update 2: thumbnails, OCR, PDF.js, roles and activity log
+
+### Staff roles
+| Role | Can |
+|---|---|
+| Viewer | Sign in, browse, view, download and export documents |
+| Editor | Everything a viewer can, plus upload, edit and delete documents and run OCR |
+| Administrator | Everything, plus manage staff accounts and read the activity log |
+
+Pages and actions are checked on the server, not only hidden in the menu. The
+last administrator can't be demoted or deleted, and nobody can delete their own
+account. Roles are re-read on every request, so a change takes effect at once.
+Passwords need 10+ characters with letters and numbers and must not contain the username.
+
+### Activity log
+Records sign-ins (including failed ones), sign-outs, uploads, edits (which fields
+changed, files added/removed), deletions (with the deleted document's details),
+OCR runs and corrections, CSV exports, and account changes, with time and IP.
+Administrators can filter by person, action, date or document and export it as CSV.
+Each document has a "history" link.
+
+### Text search inside scans (OCR)
+Tesseract reads English and Nepali text from images; PDFs use their text layer, or
+are rendered and read page by page if they are scans. Visitors' searches match this
+text, the catalogue shows where the word was found, and the cutting page shows the
+full text with the word highlighted. Staff can correct the text on the Edit page;
+corrected text is never overwritten automatically.
+
+### Thumbnails
+Each upload gets a small WebP preview (480 px wide, ~30 KB instead of 3–4 MB),
+rotated correctly for phone photos; PDFs get a preview of their first page.
+Missing thumbnails are made on the fly. On the sample data the catalogue's images
+went from 7.4 MB to 157 KB.
+
+### PDF viewer
+PDFs are shown with Mozilla PDF.js (pinned version, loaded from jsDelivr), so they
+look the same in every browser including phones: page navigation, zoom, fit to
+width, full screen. If PDF.js can't load, the browser's own PDF display is used.
+
 ## Ideas for later (researched, not implemented)
 - **FilePond** or **Uppy** for resumable/chunked uploads of very large scans
-- **PDF.js** to render PDFs identically on every browser and generate PDF thumbnails
-- OCR (e.g. Tesseract) to make the text of scanned cuttings searchable, plus a MySQL `FULLTEXT` search on it (`ft_search` index already created)
-- Server-side thumbnails (GD/Imagick) so the catalogue doesn't load full 4 MB photos
-- Several admin roles (editor / viewer) and an audit log of uploads and deletions
+- MySQL `FULLTEXT` relevance ranking once the archive grows to many thousands of documents
+- Two-factor sign-in for administrators

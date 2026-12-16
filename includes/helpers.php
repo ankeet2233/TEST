@@ -83,6 +83,20 @@ function take_flashes(): array
     return $f;
 }
 
+/** Highlight the search term inside already-escaped text. */
+function hl(string $text, string $term): string
+{
+    if ($term === '') {
+        return e($text);
+    }
+    $parts = preg_split('/(' . preg_quote($term, '/') . ')/iu', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+    $out = '';
+    foreach ($parts as $i => $part) {
+        $out .= $i % 2 ? '<mark>' . e($part) . '</mark>' : e($part);
+    }
+    return $out;
+}
+
 /* ---------- Documents & files ---------- */
 
 /** Split the comma separated file_path column into a clean list. */
@@ -205,8 +219,9 @@ function handle_uploads(string $field): array
         $ext = file_ext($name);
 
         if ($err !== UPLOAD_ERR_OK) {
-            $errors[] = "$name: upload failed (error code $err" .
-                ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE ? ', file too large' : '') . ').';
+            $errors[] = $err === UPLOAD_ERR_INI_SIZE
+                ? "$name: larger than this server's upload limit (" . ini_get('upload_max_filesize') . '). Ask IT to raise upload_max_filesize in php.ini.'
+                : "$name: upload failed (error code $err" . ($err === UPLOAD_ERR_FORM_SIZE ? ', file too large' : '') . ').';
             continue;
         }
         if (!isset($allowed[$ext])) {

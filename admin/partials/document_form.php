@@ -74,7 +74,7 @@ $existing     = $isEdit ? document_files($doc['file_path'] ?? '') : [];
                 <?php foreach ($existing as $f): ?>
                     <li>
                         <?php if (is_image_file($f)): ?>
-                            <img src="uploads/<?= e($f) ?>" alt="">
+                            <img src="<?= e(thumb_url($f, '../')) ?>" alt="" loading="lazy">
                         <?php else: ?>
                             <div class="pdf">PDF</div>
                         <?php endif; ?>
@@ -97,6 +97,23 @@ $existing     = $isEdit ? document_files($doc['file_path'] ?? '') : [];
             </div>
             <ul class="file-list" id="newFiles" aria-live="polite"></ul>
         </div>
+
+        <?php if ($isEdit): ?>
+        <div class="form-group full-width">
+            <label for="ocr_text">Text of the cutting (OCR) – <span class="ocr-badge ocr-<?= e($doc['ocr_status'] ?? 'pending') ?>"><?= e(OCR_STATUSES[$doc['ocr_status'] ?? 'pending'] ?? '') ?></span></label>
+            <textarea id="ocr_text" name="ocr_text" class="form-control ocr-area" rows="8"
+                      placeholder="No text yet. Run OCR, or type/paste the text of the cutting here."><?= e($doc['ocr_text'] ?? '') ?></textarea>
+            <input type="hidden" name="ocr_original" value="<?= e(md5((string)($doc['ocr_text'] ?? ''))) ?>">
+            <div class="hint">
+                This text is what visitors' searches match inside the scan. Correct mistakes here — corrected text is kept and never overwritten automatically.
+                <?php if (ocr_available()): ?>
+                    <button type="button" class="link-btn" id="rerunOcr" data-id="<?= (int)$doc['id'] ?>">↻ Read the text from the scans again</button>
+                <?php else: ?>
+                    <br><strong>OCR is not installed on this server</strong> – see the README to install Tesseract.
+                <?php endif; ?>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <div class="form-group full-width btn-row">
             <button type="submit" class="submit-btn"><?= $isEdit ? 'Save Changes' : 'Upload Document' ?></button>
@@ -193,6 +210,22 @@ $(function () {
     /* Mark existing files for removal */
     document.querySelectorAll('input[name="remove_files[]"]').forEach(function (c) {
         c.addEventListener('change', function () { c.closest('li').classList.toggle('marked', c.checked); });
+    });
+
+    /* Re-run OCR (edit page) */
+    var rerun = document.getElementById('rerunOcr');
+    if (rerun) rerun.addEventListener('click', function () {
+        if (!confirm('Read the text from the scans again? This replaces the text below, including any corrections.')) return;
+        rerun.disabled = true; rerun.textContent = '⏳ Reading text… (can take a minute)';
+        var fd = new FormData(); fd.append('id', rerun.dataset.id); fd.append('force', '1');
+        fd.append('csrf', document.querySelector('input[name=csrf]').value);
+        fetch('ocr.php', { method: 'POST', body: fd, credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (j.error) throw new Error(j.error);
+                location.reload();
+            })
+            .catch(function (e) { alert('OCR failed: ' + e.message); rerun.disabled = false; rerun.textContent = '↻ Try again'; });
     });
 
     /* Client-side check + prevent double submit */
