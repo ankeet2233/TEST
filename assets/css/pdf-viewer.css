@@ -1,0 +1,13 @@
+/* PDF.js viewer */
+.pdfjs{border:1px solid var(--border);border-radius:14px;overflow:hidden;margin-bottom:16px;background:#525659;}
+.pdfjs-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#323639;color:#fff;padding:6px 10px;font-size:13px;position:sticky;top:0;z-index:5;}
+.pdfjs-toolbar button,.pdfjs-toolbar a{background:rgba(255,255,255,.1);color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:13px;text-decoration:none;cursor:pointer;}
+.pdfjs-toolbar button:hover,.pdfjs-toolbar a:hover{background:rgba(255,255,255,.22);color:#fff;}
+.pdfjs-toolbar input{width:48px;text-align:center;border-radius:6px;border:none;padding:4px;}
+.pdfjs-toolbar .spacer{flex:1;}
+.pdfjs-pages{height:80vh;overflow:auto;padding:14px 0;text-align:center;}
+.pdfjs-page{position:relative;margin:0 auto 14px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4);}
+.pdfjs-page canvas{display:block;width:100%;height:100%;}
+.pdfjs-status{color:#fff;padding:30px;text-align:center;}
+@media(max-width:768px){.pdfjs-pages{height:70vh;}}
+@media print{.pdfjs-toolbar{display:none;}.pdfjs-pages{height:auto;overflow:visible;}}

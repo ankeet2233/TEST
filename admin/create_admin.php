@@ -9,6 +9,7 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/auth.php';
 
 $username = $argv[1] ?? '';
 if ($username === '') {
@@ -17,21 +18,22 @@ if ($username === '') {
 }
 $password = getenv('ADMIN_PASSWORD') ?: '';
 if ($password === '') {
-    echo 'Password (min 8 chars): ';
+    echo 'Password (min 10 chars, letters + numbers): ';
     system('stty -echo 2>/dev/null');
     $password = trim((string) fgets(STDIN));
     system('stty echo 2>/dev/null');
     echo "\n";
 }
-if (strlen($password) < 8) {
-    fwrite(STDERR, "Password must be at least 8 characters.\n");
+if ($problem = password_problem($password, $username)) {
+    fwrite(STDERR, $problem . "\n");
     exit(1);
 }
 $hash = password_hash($password, PASSWORD_DEFAULT);
 // Works with old installs too, where username has no UNIQUE index
 if (db_value('SELECT COUNT(*) FROM registration WHERE username = ?', [$username])) {
-    db_query('UPDATE registration SET password = ? WHERE username = ?', [$hash, $username]);
+    db_query("UPDATE registration SET password = ?, role = 'admin' WHERE username = ?", [$hash, $username]);
 } else {
-    db_query('INSERT INTO registration (username, password) VALUES (?, ?)', [$username, $hash]);
+    db_query("INSERT INTO registration (username, password, role) VALUES (?, ?, 'admin')", [$username, $hash]);
 }
+audit('user_create', null, "Admin account '$username' created/reset from the command line");
 echo "Admin '$username' saved.\n";

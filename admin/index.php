@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 
-if (is_admin()) {
+if (is_logged_in()) {
     header('Location: admin_dashboard.php');
     exit;
 }
@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (recent_failed_logins($username) >= config('login_max_attempts')) {
         $error = 'Too many failed attempts. Please wait ' . config('login_lock_minutes') . ' minutes and try again.';
     } else {
-        $user = db_one('SELECT id, username, password FROM registration WHERE username = ?', [$username]);
+        $user = db_one('SELECT id, username, password, role FROM registration WHERE username = ?', [$username]);
 
         if ($user && password_verify($password, $user['password'])) {
             // Upgrade the hash transparently if PHP's default algorithm changed
@@ -31,12 +31,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['username']  = $user['username'];
             $_SESSION['last_seen'] = time();
             unset($_SESSION['csrf']);             // fresh CSRF token after login
+            db_query('UPDATE registration SET last_login_at = NOW() WHERE id = ?', [$user['id']]);
+            audit('login', null, 'Signed in as ' . ($user['role'] ?? 'admin'), [], ['id' => $user['id'], 'username' => $user['username']]);
 
             header('Location: admin_dashboard.php');
             exit;
         }
 
         record_failed_login($username);
+        audit('login_failed', null, 'Wrong username or password', [], ['id' => null, 'username' => $username !== '' ? $username : '(blank)']);
         // Same message for both cases so usernames cannot be discovered
         $error = 'Invalid username or password.';
     }

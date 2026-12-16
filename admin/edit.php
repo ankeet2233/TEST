@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-require_admin();
+$me = require_login('editor');
 require_once __DIR__ . '/partials/document_save.php';
 
 $id  = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -37,14 +37,40 @@ if (post_too_large()) {
             $errors[] = 'A document must keep at least one file.';
         } else {
             db_query(
-                'UPDATE uploads SET title = ?, description = ?, theme = ?, newspaper = ?, upload_date = ?, author = ?, file_path = ?
+                'UPDATE uploads SET title = ?, description = ?, theme = ?, newspaper = ?, upload_date = ?, author = ?, file_path = ?, updated_by = ?
                  WHERE id = ?',
                 [$data['title'], $data['description'], $data['theme'], $data['newspaper'],
-                 $data['upload_date'], $data['author'], implode(',', $final), $id]
+                 $data['upload_date'], $data['author'], implode(',', $final), (int)$me['id'], $id]
             );
             foreach ($remove as $f) {
-                if (is_file(upload_path($f))) {
-                    unlink(upload_path($f));
+                remove_upload_file($f);
+            }
+            // OCR text corrected by hand?
+            $ocrText = str_replace("\r\n", "\n", trim((string)($_POST['ocr_text'] ?? '')));
+            if (isset($_POST['ocr_text']) && md5((string)$doc['ocr_text']) === ($_POST['ocr_original'] ?? '')
+                && $ocrText !== trim(str_replace("\r\n", "\n", (string)$doc['ocr_text']))) {
+                db_query("UPDATE uploads SET ocr_text = ?, ocr_status = 'manual', ocr_updated_at = NOW() WHERE id = ?",
+                    [$ocrText !== '' ? $ocrText : null, $id]);
+                audit('ocr_edit', $id, 'Corrected the text of “' . $data['title'] . '”',
+                      ['chars_before' => mb_strlen((string)$doc['ocr_text']), 'chars_after' => mb_strlen($ocrText)]);
+            }
+            $changes = audit_diff($doc, $data, ['title', 'description', 'theme', 'newspaper', 'author', 'upload_date']);
+            if ($added) {
+                $changes['files_added'] = $added;
+            }
+            if ($remove) {
+                $changes['files_removed'] = array_values($remove);
+            }
+            if ($changes) {
+                audit('document_edit', $id, 'Edited “' . $data['title'] . '”: ' . implode(', ', array_keys($changes)), $changes);
+            }
+            if ($added || $remove) {
+                foreach ($added as $f) {
+                    make_thumbnail($f);
+                }
+                $fresh = db_value('SELECT ocr_status FROM uploads WHERE id = ?', [$id]);
+                if ($fresh !== 'manual') {
+                    db_query("UPDATE uploads SET ocr_status = 'pending' WHERE id = ?", [$id]);
                 }
             }
             flash('success', 'Document “' . $data['title'] . '” updated.');

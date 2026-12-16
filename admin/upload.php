@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-require_admin();
+$me = require_login('editor');
 require_once __DIR__ . '/partials/document_save.php';
 
 $success = '';
@@ -21,13 +21,19 @@ if (post_too_large()) {
             $errors[] = 'Please select at least one valid file (JPG, PNG, WEBP or PDF).';
         } else {
             db_query(
-                'INSERT INTO uploads (title, description, theme, newspaper, upload_date, file_path, author)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)',
+                'INSERT INTO uploads (title, description, theme, newspaper, upload_date, file_path, author, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                 [$doc['title'], $doc['description'], $doc['theme'], $doc['newspaper'],
-                 $doc['upload_date'], implode(',', $saved), $doc['author']]
+                 $doc['upload_date'], implode(',', $saved), $doc['author'], (int)$me['id']]
             );
             global $conn;
             $newId = $conn->insert_id;
+            audit('document_upload', $newId, 'Uploaded “' . $doc['title'] . '” with ' . count($saved) . ' file(s)', [
+                'title' => $doc['title'], 'theme' => $doc['theme'], 'newspaper' => $doc['newspaper'],
+                'author' => $doc['author'], 'date' => $doc['upload_date'], 'files' => $saved,
+                'rejected' => $notices,
+            ]);
+            after_document_saved($newId, $saved);
             $success = 'Document uploaded successfully with ' . count($saved) . ' file(s).';
             $doc = [];   // clear the form for the next upload
         }
@@ -62,10 +68,31 @@ if (post_too_large()) {
             <a href="../view.php?id=<?= (int)$newId ?>" target="_blank" rel="noopener">View it on the public site →</a>
             &nbsp;·&nbsp; <a href="edit.php?id=<?= (int)$newId ?>">Edit</a>
         </p>
+        <?php if (ocr_available()): ?>
+        <div class="alert alert-info" id="ocrStatus" data-id="<?= (int)$newId ?>">⏳ Reading the text from the scans so it can be searched… You can keep working; anything unfinished is picked up from the dashboard.</div>
+        <?php endif; ?>
     <?php endif; ?>
 
     <?php $isEdit = false; include __DIR__ . '/partials/document_form.php'; ?>
 </div>
 
+<script>
+(function () {
+    var box = document.getElementById('ocrStatus');
+    if (!box) return;
+    var fd = new FormData(); fd.append('id', box.dataset.id);
+    fd.append('csrf', document.querySelector('input[name=csrf]').value);
+    fetch('ocr.php', { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+            if (j.error) throw new Error(j.error);
+            box.className = 'alert ' + (j.status === 'done' ? 'alert-success' : 'alert-warning');
+            box.textContent = j.status === 'done'
+                ? '📝 Text read from the scans (' + j.chars.toLocaleString() + ' characters) – the cutting is now searchable by its contents.'
+                : '📝 OCR finished: ' + j.label + '. You can type the text on the Edit page.';
+        })
+        .catch(function (e) { box.className = 'alert alert-warning'; box.textContent = 'Could not read the text now (' + e.message + '). It will stay in the OCR queue on the dashboard.'; });
+})();
+</script>
 </body>
 </html>
