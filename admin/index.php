@@ -1,40 +1,49 @@
 <?php
-session_start();
-require_once "conn.php";
+require_once __DIR__ . '/../includes/auth.php';
 
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
+if (is_admin()) {
+    header('Location: admin_dashboard.php');
+    exit;
+}
 
 $error = '';
+$username = '';
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
 
-    $username = $_POST["username"];
-    $password = $_POST["password"];
+    $username = trim((string)($_POST['username'] ?? ''));
+    $password = (string)($_POST['password'] ?? '');
 
-    $stmt = $conn->prepare("SELECT id, username, password FROM registration WHERE username = ?");
-    $stmt->bind_param("s", $username);
-    $stmt->execute();
-    $stmt->store_result();
-
-    if ($stmt->num_rows == 1) {
-        $stmt->bind_result($id, $user, $hashed_password);
-        $stmt->fetch();
-
-        if (password_verify($password, $hashed_password)) {
-            $_SESSION["admin_id"] = $id;
-            $_SESSION["username"] = $user;
-
-            header("Location: admin_dashboard.php");
-            exit;
-        } else {
-            $error = "❌ Invalid password";
-        }
+    if (recent_failed_logins($username) >= config('login_max_attempts')) {
+        $error = 'Too many failed attempts. Please wait ' . config('login_lock_minutes') . ' minutes and try again.';
     } else {
-        $error = "❌ Username not found";
-    }
+        $user = db_one('SELECT id, username, password FROM registration WHERE username = ?', [$username]);
 
-    $stmt->close();
+        if ($user && password_verify($password, $user['password'])) {
+            // Upgrade the hash transparently if PHP's default algorithm changed
+            if (password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
+                db_query('UPDATE registration SET password = ? WHERE id = ?', [password_hash($password, PASSWORD_DEFAULT), $user['id']]);
+            }
+            clear_failed_logins($username);
+            session_regenerate_id(true);          // prevent session fixation
+            $_SESSION['admin_id']  = (int)$user['id'];
+            $_SESSION['username']  = $user['username'];
+            $_SESSION['last_seen'] = time();
+            unset($_SESSION['csrf']);             // fresh CSRF token after login
+
+            header('Location: admin_dashboard.php');
+            exit;
+        }
+
+        record_failed_login($username);
+        // Same message for both cases so usernames cannot be discovered
+        $error = 'Invalid username or password.';
+    }
+}
+
+foreach (take_flashes() as $f) {
+    $error = $error ?: $f['message'];
 }
 ?>
 
@@ -42,7 +51,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>Login - KSL</title>
+<title>Admin Login - KSL Library</title>
+<meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
 <style>
@@ -177,19 +187,20 @@ h2 {
     </div>
 
     <?php if (!empty($error)): ?>
-        <div class="error"><?= htmlspecialchars($error) ?></div>
+        <div class="error" role="alert"><?= e($error) ?></div>
     <?php endif; ?>
 
-    <form method="post">
+    <form method="post" autocomplete="on">
+        <?= csrf_field() ?>
 
         <div class="input-group">
             <label for="username">Username</label>
-            <input type="text" name="username" id="username" placeholder="username" required>
+            <input type="text" name="username" id="username" placeholder="username" value="<?= e($username) ?>" autocomplete="username" required autofocus>
         </div>
 
         <div class="input-group">
             <label for="password">Password</label>
-            <input type="password" name="password" id="password" placeholder="••••••••" required>
+            <input type="password" name="password" id="password" placeholder="••••••••" autocomplete="current-password" required>
         </div>
 
         <button type="submit" class="btn-login">
@@ -197,6 +208,8 @@ h2 {
         </button>
 
     </form>
+
+    <p style="margin-top:18px;font-size:13px;"><a href="../index.php" style="color:#003366;">← Back to public library</a></p>
 
 </div>
 

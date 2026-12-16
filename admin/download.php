@@ -1,35 +1,11 @@
 <?php
-require_once("../conn.php");
+require_once __DIR__ . '/../includes/auth.php';
+require_admin();
 
-$id = intval($_GET['id']);
-
-$result = $conn->query("SELECT file_path FROM uploads WHERE id=$id");
-$row = $result->fetch_assoc();
-
-if (!$row) die("No file");
-
-$files = explode(",", $row['file_path']);
-
-$zip = new ZipArchive();
-$zipName = "download_$id.zip";
-
-if ($zip->open($zipName, ZipArchive::CREATE) === TRUE) {
-
-    foreach ($files as $file) {
-        $file = trim($file);
-        $path = "../uploads/" . $file;
-
-        if (file_exists($path)) {
-            $zip->addFile($path, $file);
-        }
-    }
-
-    $zip->close();
-
-    header('Content-Type: application/zip');
-    header('Content-Disposition: attachment; filename="'.$zipName.'"');
-    readfile($zipName);
-
-    unlink($zipName);
+$id  = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$row = $id ? db_one('SELECT id, title, file_path FROM uploads WHERE id = ?', [$id]) : null;
+if (!$row) {
+    http_response_code(404);
+    exit('Document not found.');
 }
-?>
+send_document_download($row);

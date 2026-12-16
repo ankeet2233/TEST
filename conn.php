@@ -1,12 +1,3 @@
 <?php
-$db_server = "localhost";
-$db_user = "root";
-$db_pass = "admin";
-$db_name = "library";
-
-$conn = mysqli_connect($db_server, $db_user, $db_pass, $db_name);
-
-if (!$conn) {
-    die("❌ Connection failed: " . mysqli_connect_error());
-}
-?>
+// Kept for backwards compatibility: all settings now live in includes/config.php
+require_once __DIR__ . '/includes/bootstrap.php';

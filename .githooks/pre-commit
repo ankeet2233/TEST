@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Lints staged PHP files and blocks commits of local secrets / debug code.
+# Enable once per clone:   git config core.hooksPath .githooks
+set -e
+fail=0
+
+while IFS= read -r -d '' f; do
+    [ -f "$f" ] || continue
+    if ! php -l "$f" > /dev/null; then
+        fail=1
+    fi
+    if git diff --cached -U0 -- "$f" | grep -nE '^\+.*\b(var_dump|print_r|dd)\(' > /dev/null; then
+        echo "⚠ $f: contains var_dump/print_r debug output"; fail=1
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACM -z -- '*.php')
+
+if git diff --cached --name-only | grep -qx 'includes/config.local.php'; then
+    echo "✖ includes/config.local.php holds local credentials and must not be committed"; fail=1
+fi
+
+if [ $fail -ne 0 ]; then
+    echo "Commit aborted. Fix the problems above (or use --no-verify if you are sure)."
+    exit 1
+fi
