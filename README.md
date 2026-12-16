@@ -9,6 +9,26 @@ Optional server programs: **Tesseract** (OCR) and **poppler-utils** (PDF text an
 
 ## Setup
 
+### Quick install on an Ubuntu/Debian server
+From the project folder run:
+
+```
+sudo bash scripts/setup-ubuntu.sh
+```
+
+It installs Apache, PHP (with the needed extensions), MariaDB, Tesseract OCR
+(English + Nepali) and poppler-utils, and raises PHP's upload limits to 25 MB.
+It then creates the database, or backs up and upgrades an existing one, and
+creates a dedicated MySQL user plus `includes/config.local.php`. It sets up the
+Apache site, asks for the first administrator if there is none, builds
+thumbnails, reads the text of existing scans, and schedules the OCR worker
+every 10 minutes. It is safe to run again. Options are listed at the top of the
+script (e.g. `SITE_PORT=8080`, `DB_NAME=…`, `SERVER_NAME=library.ksl.edu.np`).
+
+For HTTPS afterwards: `sudo apt install certbot python3-certbot-apache && sudo certbot --apache`.
+
+### Manual install (Windows/XAMPP or other servers)
+
 1. **Database**
    - New install: `mysql -u root -p < database/schema.sql`
    - Existing install: back up first, then run the upgrades you haven't run yet, in order:
@@ -63,6 +83,7 @@ admin/uploads/       stored files (thumbs/ holds generated previews, not in git)
 database/            schema.sql + migrate_existing.sql
 .github/workflows/   CI: php -l on PHP 8.1 and 8.3
 .githooks/           pre-commit: php -l on staged files, blocks secrets/debug
+scripts/             setup-ubuntu.sh – one-step server install
 ```
 
 ## What changed in this update

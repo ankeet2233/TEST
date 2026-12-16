@@ -31,8 +31,16 @@ if (isset($opts['id'])) {
 }
 
 // Only one worker at a time
-$lock = fopen(sys_get_temp_dir() . '/ksl_ocr_worker.lock', 'c');
-if (!flock($lock, LOCK_EX | LOCK_NB)) {
+// (shared by every user that runs it, e.g. root by hand and www-data from cron)
+$lockPath = sys_get_temp_dir() . '/ksl_ocr_worker_' . substr(md5(__DIR__), 0, 8) . '.lock';
+$lock = @fopen($lockPath, 'c');
+if ($lock) {
+    @chmod($lockPath, 0666);
+} else {
+    // Lock file owned by another user and not writable: fall back to a per-user lock
+    $lock = fopen(sys_get_temp_dir() . '/ksl_ocr_worker_' . substr(md5(__DIR__), 0, 8) . '_' . getmyuid() . '.lock', 'c');
+}
+if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
     echo "Another OCR worker is already running.\n";
     exit(0);
 }
