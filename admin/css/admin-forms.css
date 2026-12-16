@@ -1,0 +1,236 @@
+
+:root{
+    --primary:#003871;
+    --primary-dark:#002b59;
+    --bg:#f4f7fb;
+}
+
+*{
+    box-sizing:border-box;
+    font-family:'Poppins', sans-serif;
+}
+
+body{
+    margin:0;
+    background:var(--bg);
+    padding:18px;
+}
+
+/* =========================
+   PAGE HEADER
+========================= */
+
+.page-header{
+    margin-bottom:15px;
+}
+
+.page-title{
+    font-size:28px;
+    font-weight:700;
+    color:var(--primary);
+    margin-bottom:3px;
+}
+
+.page-sub{
+    color:#666;
+    font-size:13px;
+}
+
+/* =========================
+   MAIN CARD
+========================= */
+
+.upload-card{
+    background:white;
+    border-radius:18px;
+    padding:22px;
+    box-shadow:0 5px 20px rgba(0,0,0,0.06);
+}
+
+/* =========================
+   ALERTS
+========================= */
+
+.alert{
+    padding:12px 15px;
+    border-radius:12px;
+    margin-bottom:15px;
+    font-size:14px;
+    font-weight:500;
+}
+
+.alert-success{
+    background:#e9f9ef;
+    color:#1f8b4d;
+    border:1px solid #b7e4c7;
+}
+
+.alert-danger{
+    background:#fff0f0;
+    color:#cc3333;
+    border:1px solid #f5c2c2;
+}
+
+/* =========================
+   FORM
+========================= */
+
+.form-grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:16px;
+}
+
+.full-width{
+    grid-column:1 / -1;
+}
+
+.form-group label{
+    display:block;
+    margin-bottom:6px;
+    font-weight:600;
+    color:#333;
+    font-size:13px;
+}
+
+.form-control{
+    width:100%;
+    height:46px;
+    border:1px solid #d8dee8;
+    border-radius:12px;
+    padding:0 14px;
+    font-size:14px;
+    background:white;
+}
+
+.form-control:focus{
+    outline:none;
+    border-color:var(--primary);
+    box-shadow:0 0 0 3px rgba(0,56,113,0.08);
+}
+
+/* =========================
+   FILE BOX
+========================= */
+
+.file-upload{
+    border:2px dashed #cdd6e1;
+    border-radius:14px;
+    padding:18px;
+    text-align:center;
+    background:#f9fbfd;
+    transition:0.3s;
+}
+
+.file-upload-icon{
+    font-size:30px;
+    margin-bottom:5px;
+}
+
+.file-upload-title{
+    font-weight:600;
+    font-size:14px;
+    margin-bottom:4px;
+}
+
+.file-upload-sub{
+    color:#777;
+    font-size:12px;
+    margin-bottom:12px;
+}
+
+.file-input{
+    width:100%;
+    padding:10px;
+    border:1px solid #d8dee8;
+    border-radius:10px;
+    background:white;
+}
+
+/* =========================
+   BUTTON
+========================= */
+
+.submit-btn{
+    background:var(--primary);
+    color:white;
+    border:none;
+    height:48px;
+    padding:0 24px;
+    border-radius:12px;
+    font-size:14px;
+    font-weight:600;
+    cursor:pointer;
+    transition:0.2s;
+}
+
+.submit-btn:hover{
+    background:var(--primary-dark);
+}
+
+/* =========================
+   SELECT2
+========================= */
+
+.select2-container{
+    width:100% !important;
+}
+
+.select2-container .select2-selection--single{
+    height:46px !important;
+    border-radius:12px !important;
+    border:1px solid #d8dee8 !important;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__rendered{
+    line-height:46px !important;
+    padding-left:14px !important;
+    font-size:14px;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__arrow{
+    height:46px !important;
+}
+
+/* =========================
+   MOBILE
+========================= */
+
+@media(max-width:768px){
+
+    body{
+        padding:12px;
+    }
+
+    .form-grid{
+        grid-template-columns:1fr;
+    }
+
+    .upload-card{
+        padding:18px;
+    }
+
+}
+
+
+/* =========================
+   ADDITIONS
+========================= */
+.alert-warning{background:#fff8e1;color:#8a6d00;border-left:4px solid #f0b400;}
+.alert ul{margin:6px 0 0 18px;}
+textarea.form-control{height:auto;min-height:100px;padding-top:12px;resize:vertical;}
+.hint{font-size:12px;color:#7a8597;margin-top:6px;}
+.date-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+.date-row small{display:block;font-size:12px;color:#7a8597;margin-bottom:4px;}
+.file-upload.dragging{border-color:#003871 !important;background:#eef5ff !important;}
+.file-list{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;}
+.file-list li{background:#f6f8fb;border:1px solid #e2e7ef;border-radius:12px;padding:8px;font-size:12px;text-align:center;position:relative;word-break:break-all;}
+.file-list img{width:100%;height:90px;object-fit:cover;border-radius:8px;display:block;margin-bottom:6px;}
+.file-list .pdf{height:90px;display:flex;align-items:center;justify-content:center;font-weight:700;color:#c62828;background:#fff;border-radius:8px;margin-bottom:6px;}
+.file-list .remove{position:absolute;top:4px;right:4px;background:#e74c3c;color:#fff;border:none;border-radius:50%;width:22px;height:22px;cursor:pointer;line-height:20px;}
+.file-list label.del{display:flex;align-items:center;justify-content:center;gap:4px;color:#c62828;cursor:pointer;margin-top:4px;}
+.file-list li.marked{opacity:.45;}
+.btn-row{display:flex;gap:12px;flex-wrap:wrap;}
+.btn-secondary{display:inline-block;padding:14px 22px;border-radius:14px;background:#eef1f6;color:#003871;text-decoration:none;font-weight:600;}
+.submit-btn[disabled]{opacity:.6;cursor:wait;}
+@media(max-width:768px){.date-row{grid-template-columns:1fr;}}

@@ -1,352 +1,184 @@
 <?php
-require_once("conn.php");
+require_once __DIR__ . '/includes/bootstrap.php';
 
-$id = $_GET['id'] ?? 0;
+$id  = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$row = $id ? db_one('SELECT * FROM uploads WHERE id = ?', [$id]) : null;
 
-$sql = "SELECT * FROM uploads WHERE id = $id";
-$result = mysqli_query($conn, $sql);
-
-if (mysqli_num_rows($result) == 0) {
-    die("Record not found");
+if (!$row) {
+    http_response_code(404);
+    $pageTitle = 'Document not found – KSL Library Portal';
+    include __DIR__ . '/includes/public_header.php';
+    echo '<div class="panel empty-state mt-4"><div class="icon">📄</div><h1 class="h4">Document not found</h1>',
+         '<p>It may have been removed or the link is incorrect.</p><a class="btn btn-ksl" href="index.php">Back to Library</a></div>';
+    include __DIR__ . '/includes/public_footer.php';
+    exit;
 }
 
-$row = mysqli_fetch_assoc($result);
-?>
-
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-<title><?= htmlspecialchars($row['title']) ?></title>
-
-<!-- Bootstrap -->
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-
-<!-- jQuery -->
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-
-<!-- xZoom -->
-<link rel="stylesheet" href="https://unpkg.com/xzoom/dist/xzoom.css">
-<script src="https://unpkg.com/xzoom/dist/xzoom.min.js"></script>
-
-<style>
-
-body{
-    background:#f3f5f9;
-    font-family:'Segoe UI', sans-serif;
+/* Count one view per document per browser session */
+start_secure_session();
+if (empty($_SESSION['viewed'][$id])) {
+    db_query('UPDATE uploads SET views = views + 1 WHERE id = ?', [$id]);
+    $_SESSION['viewed'][$id] = true;
+    $row['views']++;
 }
 
-/* =========================
-   TOP STRIP
-========================= */
-
-.top-strip{
-    background:#003871;
-    color:white;
-    font-size:13px;
-    padding:8px 0;
-}
-
-.top-strip a{
-    color:#fff;
-    text-decoration:none;
-    font-weight:500;
-}
-
-/* =========================
-   MAIN HEADER
-========================= */
-
-.main-header{
-    background:white;
-    border-radius:18px;
-    padding:20px;
-    box-shadow:0 5px 20px rgba(0,0,0,0.08);
-    margin-top:20px;
-}
-
-.logo-box{
-    width:70px;
-    height:70px;
-    border-radius:50%;
-    overflow:hidden;
-    border:3px solid #003871;
-    background:#fff;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-}
-
-.logo-box img{
-    width:100%;
-    height:100%;
-    object-fit:contain;
-}
-
-.portal-title{
-    font-size:28px;
-    font-weight:700;
-    color:#003871;
-}
-
-.portal-sub{
-    color:#666;
-    font-size:14px;
-}
-
-/* =========================
-   BACK BUTTON
-========================= */
-
-.back-btn{
-    background:#003871;
-    color:white;
-    border:none;
-    padding:10px 18px;
-    border-radius:12px;
-    text-decoration:none;
-    font-weight:600;
-    display:inline-block;
-}
-
-.back-btn:hover{
-    background:#002b59;
-    color:white;
-}
-
-/* =========================
-   INFO CARD
-========================= */
-
-.info-card{
-    background:white;
-    border-radius:18px;
-    padding:25px;
-    margin-top:20px;
-    box-shadow:0 5px 20px rgba(0,0,0,0.08);
-}
-
-.info-title{
-    font-size:28px;
-    font-weight:700;
-    color:#003871;
-    margin-bottom:20px;
-}
-
-.info-text{
-    font-size:15px;
-    color:#444;
-    line-height:2;
-}
-
-/* =========================
-   VIEWER
-========================= */
-
-.viewer{
-    background:white;
-    border-radius:20px;
-    padding:20px;
-    margin-top:25px;
-    box-shadow:0 5px 20px rgba(0,0,0,0.08);
-}
-
-/* IMAGE */
-
-.xzoom{
-    width:100%;
-    border-radius:18px;
-    margin-bottom:20px;
-    border:1px solid #e5e8ef;
-}
-
-/* PDF */
-
-iframe{
-    width:100%;
-    height:90vh;
-    border:none;
-    border-radius:18px;
-    margin-bottom:20px;
-}
-
-/* MOBILE */
-
-@media(max-width:768px){
-
-    .portal-title{
-        font-size:22px;
-    }
-
-    iframe{
-        height:70vh;
-    }
-
-}
-
-</style>
-</head>
-
-<body>
-
-<!-- TOP STRIP -->
-<div class="top-strip">
-    <div class="container d-flex justify-content-between align-items-center flex-wrap">
-
-        <div>
-            QAA Certified by UGC Nepal
-        </div>
-
-        <div>
-            <a href="https://www.ksl.edu.np" target="_blank">
-                Visit Our Website
-            </a>
-        </div>
-
-    </div>
-</div>
-
-<div class="container pb-5">
-
-    <!-- HEADER -->
-    <div class="main-header">
-
-        <div class="d-flex align-items-center gap-3 flex-wrap">
-
-            <div class="logo-box">
-                <img src="logo/ksl_logo1.png">
-            </div>
-
-            <div>
-                <div class="portal-title">
-                    KSL Library Portal
-                </div>
-
-                <div class="portal-sub">
-                    Newspaper Archive & Digital Library
-                </div>
-            </div>
-
-        </div>
-
-    </div>
-
-    <!-- BACK BUTTON -->
-    <div class="mt-4">
-        <a href="index.php" class="back-btn">
-            ← Back to Library
-        </a>
-    </div>
-
-    <!-- INFO -->
-    <div class="info-card">
-
-        <div class="info-title">
-            <?= htmlspecialchars($row['title']) ?>
-        </div>
-
-        <div class="info-text">
-
-            <?php if(!empty($row['theme'])): ?>
-                <div>
-                    <strong>Theme:</strong>
-                    <?= htmlspecialchars($row['theme']) ?>
-                </div>
-            <?php endif; ?>
-
-            <?php if(!empty($row['newspaper'])): ?>
-                <div>
-                    <strong>Newspaper:</strong>
-                    <?= htmlspecialchars($row['newspaper']) ?>
-                </div>
-            <?php endif; ?>
-
-            <?php if(!empty($row['author'])): ?>
-                <div>
-                    <strong>Author:</strong>
-                    <?= htmlspecialchars($row['author']) ?>
-                </div>
-            <?php endif; ?>
-
-            <div>
-                <strong>Date:</strong>
-                <?= htmlspecialchars($row['upload_date']) ?>
-            </div>
-
-        </div>
-
-    </div>
-
-    <!-- VIEWER -->
-    <div class="viewer">
-
-<?php
-$files = explode(",", $row['file_path']);
-
-foreach ($files as $file):
-
-    $file = trim($file);
-
-    if ($file == "") continue;
-
-    $path = "admin/uploads/" . $file;
-
-    $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-?>
-
-    <?php if (in_array($ext, ['jpg','jpeg','png','gif','webp'])) { ?>
-
-        <!-- IMAGE -->
-        <img 
-            class="xzoom"
-            src="<?= $path ?>"
-            xoriginal="<?= $path ?>"
-        >
-
-    <?php } elseif ($ext == 'pdf') { ?>
-
-        <!-- PDF -->
-        <iframe src="<?= $path ?>#toolbar=0"></iframe>
-
-    <?php } else { ?>
-
-        <div class="alert alert-danger">
-            Unsupported file:
-            <?= htmlspecialchars($file) ?>
-        </div>
-
-    <?php } ?>
-
-<?php endforeach; ?>
-
-    </div>
-
-</div>
-
-<!-- XZOOM -->
+$files  = document_files($row['file_path']);
+$images = array_values(array_filter($files, 'is_image_file'));
+$pdfs   = array_values(array_filter($files, fn($f) => file_ext($f) === 'pdf'));
+
+/* Related: same theme first, then same newspaper */
+$related = db_all(
+    'SELECT id, title, upload_date, file_path FROM uploads
+     WHERE id <> ? AND ((theme <> "" AND theme = ?) OR (newspaper <> "" AND newspaper = ?))
+     ORDER BY (theme = ?) DESC, upload_date DESC LIMIT 6',
+    [$id, (string)$row['theme'], (string)$row['newspaper'], (string)$row['theme']]
+);
+
+/* Previous / next document by date (for browsing) */
+$prev = db_one('SELECT id, title FROM uploads WHERE (upload_date, id) < (?, ?) ORDER BY upload_date DESC, id DESC LIMIT 1', [$row['upload_date'], $id]);
+$next = db_one('SELECT id, title FROM uploads WHERE (upload_date, id) > (?, ?) ORDER BY upload_date ASC, id ASC LIMIT 1', [$row['upload_date'], $id]);
+
+/* Citation (newspaper-article style) */
+$scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+$permalink = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . strtok($_SERVER['REQUEST_URI'] ?? '/view.php', '?') . '?id=' . $id;
+$citation = trim(
+    ($row['author'] ? $row['author'] . ', ' : '') .
+    '"' . $row['title'] . '", ' .
+    ($row['newspaper'] ? $row['newspaper'] . ', ' : '') .
+    format_date($row['upload_date']) .
+    '. KSL Library Newspaper Archive, ' . $permalink . ' (accessed ' . date('j M Y') . ').'
+);
+
+$pageTitle       = $row['title'] . ' – KSL Library Portal';
+$pageDescription = $row['description'] ?: ($row['title'] . ($row['newspaper'] ? ' — ' . $row['newspaper'] : '') . ', ' . format_date($row['upload_date']));
+$extraHead = [
+    '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/viewerjs@1.11.6/dist/viewer.min.css">',
+    '<meta property="og:title" content="' . e($row['title']) . '">',
+    '<meta property="og:description" content="' . e($pageDescription) . '">',
+    $images ? '<meta property="og:image" content="' . e(dirname($permalink) . '/' . config('upload_url') . $images[0]) . '">' : '',
+];
+$extraScripts = [
+    '<script src="https://cdn.jsdelivr.net/npm/viewerjs@1.11.6/dist/viewer.min.js"></script>',
+    <<<'JS'
 <script>
-
-$(document).ready(function(){
-
-    $(".xzoom").each(function(){
-
-        $(this).xzoom({
-
-            zoomWidth: 400,
-            title: false,
-            tint: "#333",
-            Xoffset: 15
-
-        });
-
+document.addEventListener('DOMContentLoaded', function () {
+    var gallery = document.getElementById('gallery');
+    if (!gallery || typeof Viewer === 'undefined') return;
+    var viewer = new Viewer(gallery, {
+        url: 'data-original', toolbar: { zoomIn: 1, zoomOut: 1, oneToOne: 1, reset: 1, prev: 1, play: 0, next: 1, rotateLeft: 1, rotateRight: 1, flipHorizontal: 0, flipVertical: 0 },
+        title: [1, function (image, imageData) { return image.alt; }]
     });
-
+    document.querySelectorAll('[data-open-image]').forEach(function (t) {
+        t.addEventListener('click', function () { viewer.view(+t.getAttribute('data-open-image')); });
+    });
 });
-
 </script>
+JS
+];
 
-</body>
-</html>
+include __DIR__ . '/includes/public_header.php';
+?>
+
+    <nav class="d-flex justify-content-between align-items-center mt-4 flex-wrap gap-2 no-print" aria-label="Document navigation">
+        <a href="index.php" onclick="if (document.referrer.indexOf(location.host) !== -1) { history.back(); return false; }" class="btn btn-ksl d-inline-flex align-items-center">← Back to Library</a>
+        <div class="d-flex gap-2">
+            <?php if ($prev): ?><a class="btn btn-ksl-outline" href="view.php?id=<?= (int)$prev['id'] ?>" title="<?= e($prev['title']) ?>">‹ Older</a><?php endif; ?>
+            <?php if ($next): ?><a class="btn btn-ksl-outline" href="view.php?id=<?= (int)$next['id'] ?>" title="<?= e($next['title']) ?>">Newer ›</a><?php endif; ?>
+        </div>
+    </nav>
+
+    <div class="row g-4 mt-1">
+        <!-- MAIN -->
+        <div class="col-lg-8">
+            <section class="panel">
+                <h1 class="doc-title"><?= e($row['title']) ?></h1>
+                <?php if (!empty($row['description'])): ?>
+                    <p class="mt-2 mb-3" style="white-space:pre-line"><?= e($row['description']) ?></p>
+                <?php endif; ?>
+
+                <div class="d-flex flex-wrap gap-2 no-print mb-3">
+                    <a class="btn btn-ksl" href="download.php?id=<?= $id ?>">⬇ Download<?= count($files) > 1 ? ' all (ZIP)' : '' ?></a>
+                    <button type="button" class="btn btn-ksl-outline" id="shareBtn">🔗 Share</button>
+                    <button type="button" class="btn btn-ksl-outline" onclick="window.print()">🖨 Print</button>
+                </div>
+
+                <?php if ($images): ?>
+                    <?php if (count($images) > 1): ?>
+                        <div class="thumb-strip mb-3 no-print">
+                            <?php foreach ($images as $i => $img): ?>
+                                <img src="<?= e(config('upload_url') . $img) ?>" alt="Page <?= $i + 1 ?>" data-open-image="<?= $i ?>" loading="lazy">
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                    <p class="small text-muted no-print">Click an image to open the viewer: zoom with the mouse wheel / pinch, drag to pan, rotate from the toolbar.</p>
+                    <div id="gallery" class="gallery">
+                        <?php foreach ($images as $i => $img): ?>
+                            <img src="<?= e(config('upload_url') . $img) ?>" data-original="<?= e(config('upload_url') . $img) ?>"
+                                 alt="<?= e($row['title']) ?> – page <?= $i + 1 ?>" loading="<?= $i ? 'lazy' : 'eager' ?>">
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+
+                <?php foreach ($pdfs as $pdf): ?>
+                    <object class="pdf-frame" data="<?= e(config('upload_url') . $pdf) ?>#view=FitH" type="application/pdf">
+                        <div class="alert alert-info">
+                            Your browser cannot display PDFs inline.
+                            <a href="<?= e(config('upload_url') . $pdf) ?>" target="_blank" rel="noopener">Open the PDF</a>.
+                        </div>
+                    </object>
+                <?php endforeach; ?>
+
+                <?php if (!$files): ?>
+                    <div class="alert alert-warning">No files are attached to this document.</div>
+                <?php endif; ?>
+            </section>
+        </div>
+
+        <!-- SIDEBAR -->
+        <aside class="col-lg-4">
+            <section class="panel mb-4">
+                <h2 class="h6 text-uppercase text-muted">Details</h2>
+                <table class="table table-sm meta-table mb-0">
+                    <?php if ($row['theme']): ?>
+                        <tr><th>Theme</th><td><a href="index.php?theme=<?= urlencode($row['theme']) ?>"><?= e($row['theme']) ?></a></td></tr>
+                    <?php endif; ?>
+                    <?php if ($row['newspaper']): ?>
+                        <tr><th>Newspaper</th><td><a href="index.php?newspaper=<?= urlencode($row['newspaper']) ?>"><?= e($row['newspaper']) ?></a></td></tr>
+                    <?php endif; ?>
+                    <?php if ($row['author']): ?>
+                        <tr><th>Author</th><td><a href="index.php?search=<?= urlencode($row['author']) ?>"><?= e($row['author']) ?></a></td></tr>
+                    <?php endif; ?>
+                    <tr><th>Published</th><td><time datetime="<?= e($row['upload_date']) ?>"><?= e(format_date($row['upload_date'])) ?></time></td></tr>
+                    <tr><th>Files</th><td><?= count($images) ?> image(s), <?= count($pdfs) ?> PDF(s)</td></tr>
+                    <tr><th>Views</th><td><?= number_format((int)$row['views']) ?></td></tr>
+                </table>
+            </section>
+
+            <section class="panel mb-4">
+                <h2 class="h6 text-uppercase text-muted">Cite this cutting</h2>
+                <div class="cite-box" id="citation"><?= e($citation) ?></div>
+                <button type="button" class="btn btn-sm btn-ksl-outline mt-2 no-print" data-copy="#citation">📋 Copy citation</button>
+            </section>
+
+            <?php if ($related): ?>
+            <section class="panel related no-print">
+                <h2 class="h6 text-uppercase text-muted">Related cuttings</h2>
+                <?php foreach ($related as $r): $c = document_cover($r); ?>
+                    <a href="view.php?id=<?= (int)$r['id'] ?>" class="item">
+                        <?php if ($c): ?>
+                            <img src="<?= e(config('upload_url') . $c) ?>" alt="" loading="lazy">
+                        <?php else: ?>
+                            <span class="ph">PDF</span>
+                        <?php endif; ?>
+                        <span>
+                            <span class="d-block fw-semibold small"><?= e($r['title']) ?></span>
+                            <span class="small text-muted"><?= e(format_date($r['upload_date'])) ?></span>
+                        </span>
+                    </a>
+                <?php endforeach; ?>
+            </section>
+            <?php endif; ?>
+        </aside>
+    </div>
+
+<?php include __DIR__ . '/includes/public_footer.php'; ?>

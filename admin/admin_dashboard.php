@@ -1,102 +1,56 @@
 <?php
-session_start();
-require_once("conn.php");
+require_once __DIR__ . '/../includes/auth.php';
+require_admin();
 
-/* =========================
-   LOGIN CHECK
-========================= */
-if (!isset($_SESSION["admin_id"])) {
-    header("Location: admin.php");
-    exit;
+$username = $_SESSION['username'];
+
+/* Only these pages may be loaded in the content frame */
+$pages = [
+    'dashboard' => ['Dashboard',        'fa-home'],
+    'upload'    => ['Upload Documents', 'fa-upload'],
+    'documents' => ['Documents',        'fa-folder-open'],
+];
+$current = $_GET['content'] ?? 'dashboard';
+if (!isset($pages[$current])) {
+    $current = 'dashboard';
 }
 
-$username = $_SESSION["username"];
+if ($current === 'dashboard') {
+    $totalDocs    = (int) db_value('SELECT COUNT(*) FROM uploads');
+    $totalThemes  = (int) db_value("SELECT COUNT(DISTINCT theme) FROM uploads WHERE theme IS NOT NULL AND theme <> ''");
+    $totalPapers  = (int) db_value("SELECT COUNT(DISTINCT newspaper) FROM uploads WHERE newspaper IS NOT NULL AND newspaper <> ''");
+    $totalAuthors = (int) db_value("SELECT COUNT(DISTINCT author) FROM uploads WHERE author IS NOT NULL AND author <> ''");
+    $totalViews   = (int) db_value('SELECT COALESCE(SUM(views),0) FROM uploads');
+    $thisMonth    = (int) db_value('SELECT COUNT(*) FROM uploads WHERE created_at >= DATE_FORMAT(CURDATE(), "%Y-%m-01")');
 
-$iframeContent = $_GET['content'] ?? 'dashboard';
+    $topThemes = db_all("SELECT theme, COUNT(*) AS total FROM uploads WHERE theme IS NOT NULL AND theme <> '' GROUP BY theme ORDER BY total DESC LIMIT 5");
+    $topPapers = db_all("SELECT newspaper, COUNT(*) AS total FROM uploads WHERE newspaper IS NOT NULL AND newspaper <> '' GROUP BY newspaper ORDER BY total DESC LIMIT 5");
+    $recent    = db_all('SELECT id, title, created_at FROM uploads ORDER BY id DESC LIMIT 6');
+    $popular   = db_all('SELECT id, title, views FROM uploads WHERE views > 0 ORDER BY views DESC LIMIT 6');
 
-/* =========================
-   DASHBOARD COUNTS
-========================= */
-
-/* TOTAL DOCUMENTS */
-$totalDocs = 0;
-
-$q1 = $conn->query("SELECT COUNT(*) as total FROM uploads");
-
-if($q1){
-    $totalDocs = $q1->fetch_assoc()['total'];
+    /* Documents per publication month, last 12 months (for the chart) */
+    $monthly = [];
+    for ($i = 11; $i >= 0; $i--) {
+        $monthly[date('Y-m', strtotime("first day of -$i month"))] = 0;
+    }
+    foreach (db_all('SELECT DATE_FORMAT(upload_date, "%Y-%m") AS m, COUNT(*) AS c FROM uploads
+                     WHERE upload_date >= DATE_SUB(DATE_FORMAT(CURDATE(), "%Y-%m-01"), INTERVAL 11 MONTH)
+                     GROUP BY m') as $r) {
+        if (isset($monthly[$r['m']])) {
+            $monthly[$r['m']] = (int)$r['c'];
+        }
+    }
 }
-
-/* TOTAL THEMES */
-$totalThemes = 0;
-
-$q2 = $conn->query("SELECT COUNT(DISTINCT theme) as total FROM uploads WHERE theme IS NOT NULL AND theme != ''");
-
-if($q2){
-    $totalThemes = $q2->fetch_assoc()['total'];
-}
-
-/* TOTAL NEWSPAPERS */
-$totalPapers = 0;
-
-$q3 = $conn->query("SELECT COUNT(DISTINCT newspaper) as total FROM uploads WHERE newspaper IS NOT NULL AND newspaper != ''");
-
-if($q3){
-    $totalPapers = $q3->fetch_assoc()['total'];
-}
-
-/* TOTAL AUTHORS */
-$totalAuthors = 0;
-
-$q4 = $conn->query("SELECT COUNT(DISTINCT author) as total FROM uploads WHERE author IS NOT NULL AND author != ''");
-
-if($q4){
-    $totalAuthors = $q4->fetch_assoc()['total'];
-}
-
-/* =========================
-   TOP THEMES
-========================= */
-
-$topThemes = $conn->query("
-SELECT theme, COUNT(*) as total
-FROM uploads
-WHERE theme IS NOT NULL AND theme != ''
-GROUP BY theme
-ORDER BY total DESC
-LIMIT 5
-");
-
-/* =========================
-   TOP NEWSPAPERS
-========================= */
-
-$topPapers = $conn->query("
-SELECT newspaper, COUNT(*) as total
-FROM uploads
-WHERE newspaper IS NOT NULL AND newspaper != ''
-GROUP BY newspaper
-ORDER BY total DESC
-LIMIT 5
-");
-
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-
 <meta charset="UTF-8">
-
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-<title>Admin Dashboard</title>
-
+<meta name="robots" content="noindex">
+<title><?= e($pages[$current][0]) ?> – KSL Admin</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
-
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-
 <style>
 
 /* =========================
@@ -229,7 +183,7 @@ body{
 
 .dashboard-grid{
     display:grid;
-    grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+    grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
     gap:20px;
     margin-bottom:25px;
 }
@@ -361,208 +315,146 @@ iframe{
 
 }
 
+
+.sidebar a.active{background:rgba(255,255,255,0.18);}
+.sidebar .spacer{flex:1;}
+.stat-sub{font-size:12px;color:#7a8597;margin-top:4px;}
+.chart-card{background:white;border-radius:18px;box-shadow:0 5px 18px rgba(0,0,0,0.06);padding:22px;margin-bottom:25px;}
+.recent-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #eef1f6;font-size:14px;}
+.recent-row a{color:#003871;text-decoration:none;font-weight:500;}
+.recent-row span{color:#7a8597;font-size:12px;white-space:nowrap;}
+.empty{color:#7a8597;font-size:14px;padding:10px 0;}
+.menu-btn{display:none;background:none;border:none;font-size:22px;color:#003871;cursor:pointer;}
+@media(max-width:900px){
+    body{flex-direction:column;height:auto;overflow:auto;}
+    .sidebar{width:100%;display:none;}
+    .sidebar.open{display:flex;}
+    .menu-btn{display:inline-block;}
+    .main-content{overflow:visible;}
+    .content iframe{height:80vh;}
+}
 </style>
 
 </head>
-
 <body>
 
 <!-- SIDEBAR -->
-<div class="sidebar">
-
+<nav class="sidebar" id="sidebar">
     <div class="logo">
-
-        <img src="logo/ksl_logo1.png">
-
+        <img src="logo/ksl_logo1.png" alt="KSL logo">
         <h2>KSL Admin Panel</h2>
-
     </div>
+    <div class="user-box">👤 <?= e($username) ?></div>
 
-    <div class="user-box">
-        👤 <?= htmlspecialchars($username); ?>
-    </div>
+    <?php foreach ($pages as $key => [$label, $icon]): ?>
+        <a href="?content=<?= e($key) ?>" class="<?= $current === $key ? 'active' : '' ?>">
+            <i class="fa <?= e($icon) ?>"></i> <?= e($label) ?>
+        </a>
+    <?php endforeach; ?>
 
-    <a href="?content=dashboard">
-        <i class="fa fa-home"></i>
-        Dashboard
-    </a>
-
-    <a href="?content=upload">
-        <i class="fa fa-upload"></i>
-        Upload Documents
-    </a>
-
-    <a href="?content=documents">
-        <i class="fa fa-folder-open"></i>
-        Documents
-    </a>
-
-</div>
+    <div class="spacer"></div>
+    <a href="../index.php" target="_blank" rel="noopener"><i class="fa fa-globe"></i> View Public Site</a>
+</nav>
 
 <!-- MAIN -->
 <div class="main-content">
-
-    <!-- TOPBAR -->
     <div class="topbar">
-
-        <div class="top-title">
-            Admin Dashboard
+        <div style="display:flex;align-items:center;gap:12px;">
+            <button class="menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')" aria-label="Menu"><i class="fa fa-bars"></i></button>
+            <div class="top-title"><?= e($pages[$current][0]) ?></div>
         </div>
-
-        <a href="logout.php" class="logout">
-            <i class="fa fa-sign-out-alt"></i>
-            Logout
-        </a>
-
+        <a href="logout.php" class="logout"><i class="fa fa-sign-out-alt"></i> Logout</a>
     </div>
 
-    <!-- CONTENT -->
     <div class="content">
-
-<?php if ($iframeContent === 'dashboard'): ?>
-
-        <!-- STATS -->
+<?php if ($current === 'dashboard'): ?>
         <div class="dashboard-grid">
-
+            <?php foreach ([
+                ['fa-folder', $totalDocs, 'Total Documents', "$thisMonth added this month"],
+                ['fa-layer-group', $totalThemes, 'Themes', ''],
+                ['fa-newspaper', $totalPapers, 'Newspapers', ''],
+                ['fa-user', $totalAuthors, 'Authors', ''],
+                ['fa-eye', $totalViews, 'Total Views', 'public document views'],
+            ] as [$icon, $num, $label, $sub]): ?>
             <div class="stat-card">
-
-                <div class="stat-icon">
-                    <i class="fa fa-folder"></i>
-                </div>
-
-                <div class="stat-number">
-                    <?= $totalDocs ?>
-                </div>
-
-                <div class="stat-label">
-                    Total Documents
-                </div>
-
+                <div class="stat-icon"><i class="fa <?= $icon ?>"></i></div>
+                <div class="stat-number"><?= number_format($num) ?></div>
+                <div class="stat-label"><?= e($label) ?></div>
+                <?php if ($sub): ?><div class="stat-sub"><?= e($sub) ?></div><?php endif; ?>
             </div>
-
-            <div class="stat-card">
-
-                <div class="stat-icon">
-                    <i class="fa fa-layer-group"></i>
-                </div>
-
-                <div class="stat-number">
-                    <?= $totalThemes ?>
-                </div>
-
-                <div class="stat-label">
-                    Total Themes
-                </div>
-
-            </div>
-
-            <div class="stat-card">
-
-                <div class="stat-icon">
-                    <i class="fa fa-newspaper"></i>
-                </div>
-
-                <div class="stat-number">
-                    <?= $totalPapers ?>
-                </div>
-
-                <div class="stat-label">
-                    Newspapers
-                </div>
-
-            </div>
-
-            <div class="stat-card">
-
-                <div class="stat-icon">
-                    <i class="fa fa-user"></i>
-                </div>
-
-                <div class="stat-number">
-                    <?= $totalAuthors ?>
-                </div>
-
-                <div class="stat-label">
-                    Authors
-                </div>
-
-            </div>
-
+            <?php endforeach; ?>
         </div>
 
-        <!-- TABLES -->
+        <div class="chart-card">
+            <div class="table-title">📈 Documents by publication month (last 12 months)</div>
+            <canvas id="monthlyChart" height="90" aria-label="Documents per month chart" role="img"></canvas>
+        </div>
+
         <div class="table-grid">
-
-            <!-- THEMES -->
+            <?php foreach ([
+                ['📚 Top Themes', $topThemes, 'theme'],
+                ['📰 Top Newspapers', $topPapers, 'newspaper'],
+            ] as [$title, $list, $col]): ?>
             <div class="table-card">
-
-                <div class="table-title">
-                    📚 Top Themes
-                </div>
-
+                <div class="table-title"><?= $title ?></div>
                 <div class="table-list">
-
-<?php while($theme = $topThemes->fetch_assoc()): ?>
-
-                    <div class="table-row">
-
-                        <div>
-                            <?= htmlspecialchars($theme['theme']) ?>
+                    <?php foreach ($list as $item): ?>
+                        <div class="table-row">
+                            <div><?= e($item[$col]) ?></div>
+                            <div class="badge"><?= (int)$item['total'] ?></div>
                         </div>
-
-                        <div class="badge">
-                            <?= $theme['total'] ?>
-                        </div>
-
-                    </div>
-
-<?php endwhile; ?>
-
+                    <?php endforeach; ?>
+                    <?php if (!$list): ?><div class="empty">No data yet.</div><?php endif; ?>
                 </div>
+            </div>
+            <?php endforeach; ?>
 
+            <div class="table-card">
+                <div class="table-title">🕒 Recently Uploaded</div>
+                <?php foreach ($recent as $r): ?>
+                    <div class="recent-row">
+                        <a href="admin_view.php?id=<?= (int)$r['id'] ?>" target="_blank" rel="noopener"><?= e($r['title']) ?></a>
+                        <span><?= e(date('j M Y', strtotime($r['created_at']))) ?></span>
+                    </div>
+                <?php endforeach; ?>
+                <?php if (!$recent): ?><div class="empty">Nothing uploaded yet.</div><?php endif; ?>
             </div>
 
-            <!-- NEWSPAPERS -->
             <div class="table-card">
-
-                <div class="table-title">
-                    📰 Top Newspapers
-                </div>
-
-                <div class="table-list">
-
-<?php while($paper = $topPapers->fetch_assoc()): ?>
-
-                    <div class="table-row">
-
-                        <div>
-                            <?= htmlspecialchars($paper['newspaper']) ?>
-                        </div>
-
-                        <div class="badge">
-                            <?= $paper['total'] ?>
-                        </div>
-
+                <div class="table-title">🔥 Most Viewed</div>
+                <?php foreach ($popular as $r): ?>
+                    <div class="recent-row">
+                        <a href="../view.php?id=<?= (int)$r['id'] ?>" target="_blank" rel="noopener"><?= e($r['title']) ?></a>
+                        <span><?= number_format((int)$r['views']) ?> views</span>
                     </div>
-
-<?php endwhile; ?>
-
-                </div>
-
+                <?php endforeach; ?>
+                <?php if (!$popular): ?><div class="empty">No views recorded yet.</div><?php endif; ?>
             </div>
-
         </div>
 
+        <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+        <script>
+        (function () {
+            var data = <?= json_encode($monthly, JSON_HEX_TAG) ?>;
+            if (typeof Chart === 'undefined') return;
+            new Chart(document.getElementById('monthlyChart'), {
+                type: 'bar',
+                data: {
+                    labels: Object.keys(data).map(function (m) {
+                        var d = new Date(m + '-01T00:00:00');
+                        return d.toLocaleString('en', { month: 'short', year: '2-digit' });
+                    }),
+                    datasets: [{ label: 'Documents', data: Object.values(data), backgroundColor: '#003871', borderRadius: 6 }]
+                },
+                options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+            });
+        })();
+        </script>
 <?php else: ?>
-
-        <iframe src="<?= $iframeContent ?>.php"></iframe>
-
+        <iframe src="<?= e($current) ?>.php" title="<?= e($pages[$current][0]) ?>"></iframe>
 <?php endif; ?>
-
     </div>
-
 </div>
 
 </body>
-
 </html>

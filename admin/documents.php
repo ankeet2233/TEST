@@ -1,135 +1,122 @@
 <?php
-session_start();
-require_once("../conn.php");
+require_once __DIR__ . '/../includes/auth.php';
+require_admin();
 
 /* =========================
-   SESSION CHECK
+   DELETE (POST + CSRF only)
 ========================= */
-if (!isset($_SESSION['admin_id'])) {
-    header("Location: ../login.php");
-    exit();
+function delete_document(int $id): bool
+{
+    $row = db_one('SELECT file_path FROM uploads WHERE id = ?', [$id]);
+    if (!$row) {
+        return false;
+    }
+    db_query('DELETE FROM uploads WHERE id = ?', [$id]);
+    foreach (document_files($row['file_path']) as $file) {
+        $path = upload_path($file);
+        if (is_file($path)) {
+            unlink($path);
+        }
+    }
+    return true;
 }
 
-/* =========================
-   DELETE
-========================= */
-if (isset($_GET['delete'])) {
-
-    $id = intval($_GET['delete']);
-
-    $q = $conn->query("SELECT file_path FROM uploads WHERE id=$id");
-    $row = $q->fetch_assoc();
-
-    if ($row) {
-
-        $files = explode(",", $row['file_path']);
-
-        foreach ($files as $file) {
-
-            $file = trim($file);
-
-            $path = "../uploads/" . $file;
-
-            if (!empty($file) && file_exists($path)) {
-                unlink($path);
-            }
-        }
-
-        $conn->query("DELETE FROM uploads WHERE id=$id");
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
+    $ids = array_filter(array_map('intval', (array)($_POST['ids'] ?? [])));
+    if (isset($_POST['delete'])) {
+        $ids = [(int)$_POST['delete']];
     }
-
-    header("Location: documents.php");
-    exit();
+    $deleted = 0;
+    foreach ($ids as $id) {
+        $deleted += delete_document($id) ? 1 : 0;
+    }
+    flash($deleted ? 'success' : 'warning', $deleted ? "$deleted document(s) deleted." : 'Nothing was deleted.');
+    header('Location: documents.php' . (isset($_POST['return']) ? '?' . preg_replace('/[^\w=&%.+-]/', '', $_POST['return']) : ''));
+    exit;
 }
 
 /* =========================
    FILTERS
 ========================= */
-$search = $conn->real_escape_string($_GET['search'] ?? '');
-$theme = $conn->real_escape_string($_GET['theme'] ?? '');
-$newspaper = $conn->real_escape_string($_GET['newspaper'] ?? '');
-$date = $conn->real_escape_string($_GET['date'] ?? '');
-$sort = $_GET['sort'] ?? 'newest';
+$search    = trim((string)($_GET['search'] ?? ''));
+$theme     = trim((string)($_GET['theme'] ?? ''));
+$newspaper = trim((string)($_GET['newspaper'] ?? ''));
+$date      = valid_date($_GET['date'] ?? '') ? $_GET['date'] : '';
+$sorts = [
+    'newest'    => ['Newest',        'upload_date DESC, id DESC'],
+    'oldest'    => ['Oldest',        'upload_date ASC, id ASC'],
+    'added'     => ['Recently added', 'id DESC'],
+    'newspaper' => ['Newspaper A-Z', 'newspaper ASC, upload_date DESC'],
+    'title'     => ['Title A-Z',     'title ASC'],
+    'views'     => ['Most viewed',   'views DESC'],
+];
+$sort = isset($sorts[$_GET['sort'] ?? '']) ? $_GET['sort'] : 'newest';
+
+$where = ['1=1'];
+$params = [];
+if ($search !== '') {
+    $where[] = '(title LIKE ? OR author LIKE ? OR description LIKE ?)';
+    $like = '%' . addcslashes($search, '%_\\') . '%';
+    array_push($params, $like, $like, $like);
+}
+if ($theme !== '') {
+    $where[] = 'theme = ?';
+    $params[] = $theme;
+}
+if ($newspaper !== '') {
+    $where[] = 'newspaper = ?';
+    $params[] = $newspaper;
+}
+if ($date !== '') {
+    $where[] = 'upload_date = ?';
+    $params[] = $date;
+}
+$whereSql = 'WHERE ' . implode(' AND ', $where);
+$orderSql = 'ORDER BY ' . $sorts[$sort][1];
+
+/* =========================
+   CSV EXPORT (current filter)
+========================= */
+if (($_GET['export'] ?? '') === 'csv') {
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="ksl-documents-' . date('Y-m-d') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows Nepali text correctly
+    fputcsv($out, ['ID', 'Title', 'Theme', 'Newspaper', 'Author', 'Publication date', 'Files', 'Views', 'Description']);
+    foreach (db_all("SELECT * FROM uploads $whereSql $orderSql", $params) as $r) {
+        fputcsv($out, [$r['id'], $r['title'], $r['theme'], $r['newspaper'], $r['author'], $r['upload_date'],
+                       count(document_files($r['file_path'])), $r['views'], $r['description']]);
+    }
+    exit;
+}
 
 /* =========================
    PAGINATION
 ========================= */
-$limit = 15;
+$limit      = 15;
+$total      = (int) db_value("SELECT COUNT(*) FROM uploads $whereSql", $params);
+$totalPages = max(1, (int) ceil($total / $limit));
+$page       = min(max((int)($_GET['page'] ?? 1), 1), $totalPages);
+$start      = ($page - 1) * $limit;
 
-$page = max((int)($_GET['page'] ?? 1), 1);
+$rows = db_all("SELECT * FROM uploads $whereSql $orderSql LIMIT ?, ?", array_merge($params, [$start, $limit]));
 
-$start = ($page - 1) * $limit;
-
-/* =========================
-   WHERE
-========================= */
-$where = "WHERE 1=1";
-
-if ($search) {
-    $where .= " AND title LIKE '%$search%'";
-}
-
-if ($theme) {
-    $where .= " AND theme = '$theme'";
-}
-
-if ($newspaper) {
-    $where .= " AND newspaper = '$newspaper'";
-}
-
-if ($date) {
-    $where .= " AND upload_date = '$date'";
-}
-
-/* =========================
-   SORT
-========================= */
-$order = "ORDER BY upload_date DESC";
-
-if ($sort == "oldest") {
-    $order = "ORDER BY upload_date ASC";
-}
-
-if ($sort == "newspaper") {
-    $order = "ORDER BY newspaper ASC";
-}
-
-/* =========================
-   TOTAL
-========================= */
-$totalQuery = $conn->query("SELECT COUNT(*) as total FROM uploads $where");
-
-$totalRow = $totalQuery->fetch_assoc();
-
-$totalPages = ceil($totalRow['total'] / $limit);
-
-/* =========================
-   DATA
-========================= */
-$sql = "SELECT * FROM uploads $where $order LIMIT $start,$limit";
-
-$result = $conn->query($sql);
-
+$themeOptions = option_list('theme', THEMES);
+$paperOptions = option_list('newspaper', NEWSPAPERS);
+$returnQuery  = ltrim(query_with([]), '?');
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+<meta name="robots" content="noindex">
 <title>Documents</title>
-
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
-
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
-
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-
 <style>
 
 :root{
@@ -395,277 +382,149 @@ tbody tr:hover{
 
 }
 
+
+.edit-btn{background:#f0b400;}
+button.btn{border:none;cursor:pointer;font-family:inherit;}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;font-size:14px;color:#5f6878;}
+.toolbar .actions{display:flex;gap:10px;flex-wrap:wrap;}
+.toolbar a,.toolbar button{font-size:13px;}
+.alert{padding:12px 16px;border-radius:12px;margin-bottom:14px;font-size:14px;}
+.alert-success{background:#e8f7ee;color:#1e7b45;}
+.alert-danger{background:#fdecea;color:#b3261e;}
+.alert-warning{background:#fff8e1;color:#8a6d00;}
+.empty-row td{text-align:center;color:#7a8597;padding:40px;}
+.pagination span{padding:8px 6px;color:#7a8597;}
+.views{font-size:12px;color:#7a8597;}
 </style>
-
 </head>
-
 <body>
 
-<!-- PAGE HEADER -->
 <div class="page-header">
-
-    <div class="page-title">
-        📁 Documents Management
-    </div>
-
-    <div class="page-sub">
-        Manage uploaded newspaper archives and digital documents
-    </div>
-
+    <div class="page-title">📁 Documents Management</div>
+    <div class="page-sub">Manage uploaded newspaper archives and digital documents</div>
 </div>
+
+<?php foreach (take_flashes() as $f): ?>
+    <div class="alert alert-<?= e($f['type']) ?>"><?= e($f['message']) ?></div>
+<?php endforeach; ?>
 
 <!-- FILTER -->
 <form method="GET" class="filter-box">
-
     <div class="filter-grid">
-
-        <input 
-            type="text"
-            name="search"
-            placeholder="Search document title..."
-            value="<?= htmlspecialchars($search) ?>"
-        >
+        <input type="text" name="search" placeholder="Search title, author, notes..." value="<?= e($search) ?>">
 
         <select name="theme" id="theme">
-
             <option value="">All Themes</option>
-
-            <option <?= ($theme=='Aged People')?'selected':'' ?>>
-                Aged People
-            </option>
-
-            <option <?= ($theme=='Agriculture')?'selected':'' ?>>
-                Agriculture
-            </option>
-
-            <option <?= ($theme=='Abortion')?'selected':'' ?>>
-                Abortion
-            </option>
-
-            <option <?= ($theme=='Business & Trade')?'selected':'' ?>>
-                Business & Trade
-            </option>
-
-            <option <?= ($theme=='Human Rights')?'selected':'' ?>>
-                Human Rights
-            </option>
-
+            <?php foreach ($themeOptions as $opt): ?>
+                <option <?= $theme === $opt ? 'selected' : '' ?>><?= e($opt) ?></option>
+            <?php endforeach; ?>
         </select>
 
-        <select name="newspaper">
-
-            <option value="">All Newspaper</option>
-
-            <option <?= ($newspaper=='Kantipur')?'selected':'' ?>>
-                Kantipur
-            </option>
-
-            <option <?= ($newspaper=='Nagarik')?'selected':'' ?>>
-                Nagarik
-            </option>
-
-            <option <?= ($newspaper=='Gorkhapatra')?'selected':'' ?>>
-                Gorkhapatra
-            </option>
-
-            <option <?= ($newspaper=='Kathmandu Post')?'selected':'' ?>>
-                Kathmandu Post
-            </option>
-
+        <select name="newspaper" id="newspaper">
+            <option value="">All Newspapers</option>
+            <?php foreach ($paperOptions as $opt): ?>
+                <option <?= $newspaper === $opt ? 'selected' : '' ?>><?= e($opt) ?></option>
+            <?php endforeach; ?>
         </select>
 
-        <input type="date" name="date" value="<?= $date ?>">
+        <input type="date" name="date" value="<?= e($date) ?>">
 
         <select name="sort">
-
-            <option value="newest" <?= ($sort=='newest')?'selected':'' ?>>
-                Newest
-            </option>
-
-            <option value="oldest" <?= ($sort=='oldest')?'selected':'' ?>>
-                Oldest
-            </option>
-
-            <option value="newspaper" <?= ($sort=='newspaper')?'selected':'' ?>>
-                Newspaper A-Z
-            </option>
-
+            <?php foreach ($sorts as $key => [$label]): ?>
+                <option value="<?= e($key) ?>" <?= $sort === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+            <?php endforeach; ?>
         </select>
 
-        <button class="filter-btn">
-            Filter
-        </button>
-
+        <button class="filter-btn">Filter</button>
     </div>
-
 </form>
+
+<form method="POST" id="bulkForm">
+<?= csrf_field() ?>
+<input type="hidden" name="return" value="<?= e($returnQuery) ?>">
+
+<div class="toolbar">
+    <div><?= number_format($total) ?> document(s)<?= ($search || $theme || $newspaper || $date) ? ' match your filters · <a href="documents.php">clear</a>' : '' ?></div>
+    <div class="actions">
+        <a class="btn download-btn" href="<?= e(query_with(['export' => 'csv', 'page' => ''])) ?>">⬇ Export CSV</a>
+        <button type="submit" class="btn delete-btn" id="bulkDelete" disabled
+                onclick="return confirm('Delete the selected documents and their files? This cannot be undone.')">🗑 Delete selected</button>
+    </div>
+</div>
 
 <!-- TABLE -->
 <div class="table-wrapper">
-
 <table>
-
 <thead>
-
 <tr>
-    <th width="24%">Title</th>
-    <th width="14%">Theme</th>
-    <th width="14%">Newspaper</th>
-    <th width="14%">Author</th>
-    <th width="12%">Date</th>
-    <th width="22%">Actions</th>
+    <th width="3%"><input type="checkbox" id="checkAll" aria-label="Select all"></th>
+    <th width="25%">Title</th>
+    <th width="13%">Theme</th>
+    <th width="13%">Newspaper</th>
+    <th width="12%">Author</th>
+    <th width="10%">Date</th>
+    <th width="24%">Actions</th>
 </tr>
-
 </thead>
-
 <tbody>
-
-<?php while($row = $result->fetch_assoc()): ?>
-
+<?php if (!$rows): ?>
+    <tr class="empty-row"><td colspan="7">No documents found.</td></tr>
+<?php endif; ?>
+<?php foreach ($rows as $row): ?>
 <tr>
-
-    <!-- TITLE -->
+    <td><input type="checkbox" name="ids[]" value="<?= (int)$row['id'] ?>" class="row-check" aria-label="Select"></td>
     <td>
-        <div class="doc-title">
-            <?= htmlspecialchars($row['title']) ?>
-        </div>
+        <div class="doc-title"><?= e($row['title']) ?></div>
+        <div class="views"><?= count(document_files($row['file_path'])) ?> file(s) · <?= number_format((int)$row['views']) ?> views</div>
     </td>
-
-    <!-- THEME -->
+    <td><?= $row['theme'] ? '<span class="badge badge-theme">' . e($row['theme']) . '</span>' : '—' ?></td>
+    <td><?= $row['newspaper'] ? '<span class="badge badge-paper">' . e($row['newspaper']) . '</span>' : '—' ?></td>
+    <td><?= $row['author'] ? e($row['author']) : '<span style="color:#999;">Not Added</span>' ?></td>
+    <td><?= e($row['upload_date']) ?></td>
     <td>
-
-        <?php if(!empty($row['theme'])): ?>
-
-            <span class="badge badge-theme">
-                <?= htmlspecialchars($row['theme']) ?>
-            </span>
-
-        <?php else: ?>
-
-            —
-
-        <?php endif; ?>
-
-    </td>
-
-    <!-- NEWSPAPER -->
-    <td>
-
-        <?php if(!empty($row['newspaper'])): ?>
-
-            <span class="badge badge-paper">
-                <?= htmlspecialchars($row['newspaper']) ?>
-            </span>
-
-        <?php else: ?>
-
-            —
-
-        <?php endif; ?>
-
-    </td>
-
-    <!-- AUTHOR -->
-    <td>
-
-        <?php if(!empty($row['author'])): ?>
-
-            <?= htmlspecialchars($row['author']) ?>
-
-        <?php else: ?>
-
-            <span style="color:#999;">Not Added</span>
-
-        <?php endif; ?>
-
-    </td>
-
-    <!-- DATE -->
-    <td>
-        <?= htmlspecialchars($row['upload_date']) ?>
-    </td>
-
-    <!-- ACTIONS -->
-    <td>
-
         <div class="action-group">
-
-            <a 
-                class="btn view-btn"
-                href="admin_view.php?id=<?= $row['id'] ?>"
-                target="_blank"
-            >
-                View
-            </a>
-
-            <a 
-                class="btn download-btn"
-                href="download.php?id=<?= $row['id'] ?>"
-            >
-                Download
-            </a>
-
-            <a 
-                class="btn delete-btn"
-                href="documents.php?delete=<?= $row['id'] ?>"
-                onclick="return confirm('Delete this document?')"
-            >
-                Delete
-            </a>
-
+            <a class="btn view-btn" href="admin_view.php?id=<?= (int)$row['id'] ?>" target="_blank" rel="noopener">View</a>
+            <a class="btn edit-btn" href="edit.php?id=<?= (int)$row['id'] ?>">Edit</a>
+            <a class="btn download-btn" href="download.php?id=<?= (int)$row['id'] ?>">Download</a>
+            <button type="submit" class="btn delete-btn" name="delete" value="<?= (int)$row['id'] ?>"
+                    onclick="return confirm('Delete “<?= e(addslashes($row['title'])) ?>” and its files?')">Delete</button>
         </div>
-
     </td>
-
 </tr>
-
-<?php endwhile; ?>
-
+<?php endforeach; ?>
 </tbody>
-
 </table>
-
 </div>
+</form>
 
 <!-- PAGINATION -->
+<?php if ($totalPages > 1): ?>
 <div class="pagination">
-
-<?php if($page > 1): ?>
-
-<a href="?page=<?= $page-1 ?>&search=<?= $search ?>&theme=<?= $theme ?>&newspaper=<?= $newspaper ?>&date=<?= $date ?>&sort=<?= $sort ?>">
-    ← Prev
-</a>
-
-<?php endif; ?>
-
-<?php for($i=1; $i<=$totalPages; $i++): ?>
-
-<a 
-class="<?= ($i==$page)?'active':'' ?>" 
-href="?page=<?= $i ?>&search=<?= $search ?>&theme=<?= $theme ?>&newspaper=<?= $newspaper ?>&date=<?= $date ?>&sort=<?= $sort ?>">
-<?= $i ?>
-</a>
-
-<?php endfor; ?>
-
-<?php if($page < $totalPages): ?>
-
-<a href="?page=<?= $page+1 ?>&search=<?= $search ?>&theme=<?= $theme ?>&newspaper=<?= $newspaper ?>&date=<?= $date ?>&sort=<?= $sort ?>">
-    Next →
-</a>
-
-<?php endif; ?>
-
+    <?php if ($page > 1): ?><a href="<?= e(query_with(['page' => $page - 1])) ?>">← Prev</a><?php endif; ?>
+    <?php foreach (page_window($page, $totalPages) as $p): ?>
+        <?php if ($p === '…'): ?><span>…</span>
+        <?php else: ?><a class="<?= $p === $page ? 'active' : '' ?>" href="<?= e(query_with(['page' => $p])) ?>"><?= $p ?></a><?php endif; ?>
+    <?php endforeach; ?>
+    <?php if ($page < $totalPages): ?><a href="<?= e(query_with(['page' => $page + 1])) ?>">Next →</a><?php endif; ?>
 </div>
+<?php endif; ?>
 
 <script>
+$('#theme').select2({ placeholder: 'Search Theme...', allowClear: true, width: '100%' });
+$('#newspaper').select2({ placeholder: 'Search Newspaper...', allowClear: true, width: '100%' });
 
-$('#theme').select2({
-    placeholder: "Search Theme...",
-    allowClear: true,
-    width: '100%'
-});
-
+(function () {
+    var all = document.getElementById('checkAll'),
+        boxes = document.querySelectorAll('.row-check'),
+        bulk = document.getElementById('bulkDelete');
+    function sync() {
+        var n = Array.prototype.filter.call(boxes, function (b) { return b.checked; }).length;
+        bulk.disabled = n === 0;
+        bulk.textContent = n ? '🗑 Delete selected (' + n + ')' : '🗑 Delete selected';
+    }
+    all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); sync(); });
+    boxes.forEach(function (b) { b.addEventListener('change', sync); });
+})();
 </script>
 
 </body>
