@@ -1,28 +1,32 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-require_admin();
+$me = require_login('viewer');
 
 /* =========================
    DELETE (POST + CSRF only)
 ========================= */
 function delete_document(int $id): bool
 {
-    $row = db_one('SELECT file_path FROM uploads WHERE id = ?', [$id]);
+    $row = db_one('SELECT id, title, theme, newspaper, author, upload_date, file_path FROM uploads WHERE id = ?', [$id]);
     if (!$row) {
         return false;
     }
     db_query('DELETE FROM uploads WHERE id = ?', [$id]);
     foreach (document_files($row['file_path']) as $file) {
-        $path = upload_path($file);
-        if (is_file($path)) {
-            unlink($path);
-        }
+        remove_upload_file($file);
     }
+    audit('document_delete', $id, 'Deleted “' . $row['title'] . '”', [
+        'title' => $row['title'], 'theme' => $row['theme'], 'newspaper' => $row['newspaper'],
+        'author' => $row['author'], 'date' => $row['upload_date'], 'files' => document_files($row['file_path']),
+    ]);
     return true;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
+    if (!can('editor')) {
+        forbidden('Only editors and administrators can delete documents.');
+    }
     $ids = array_filter(array_map('intval', (array)($_POST['ids'] ?? [])));
     if (isset($_POST['delete'])) {
         $ids = [(int)$_POST['delete']];
@@ -79,6 +83,8 @@ $orderSql = 'ORDER BY ' . $sorts[$sort][1];
    CSV EXPORT (current filter)
 ========================= */
 if (($_GET['export'] ?? '') === 'csv') {
+    audit('export_csv', null, 'Exported ' . db_value("SELECT COUNT(*) FROM uploads $whereSql", $params) . ' document(s) to CSV',
+          array_filter(['search' => $search, 'theme' => $theme, 'newspaper' => $newspaper, 'date' => $date]));
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="ksl-documents-' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
@@ -447,8 +453,11 @@ button.btn{border:none;cursor:pointer;font-family:inherit;}
     <div><?= number_format($total) ?> document(s)<?= ($search || $theme || $newspaper || $date) ? ' match your filters · <a href="documents.php">clear</a>' : '' ?></div>
     <div class="actions">
         <a class="btn download-btn" href="<?= e(query_with(['export' => 'csv', 'page' => ''])) ?>">⬇ Export CSV</a>
+        <?php if (can('editor')): ?>
+        <a class="btn view-btn" href="upload.php">＋ Upload</a>
         <button type="submit" class="btn delete-btn" id="bulkDelete" disabled
                 onclick="return confirm('Delete the selected documents and their files? This cannot be undone.')">🗑 Delete selected</button>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -457,7 +466,7 @@ button.btn{border:none;cursor:pointer;font-family:inherit;}
 <table>
 <thead>
 <tr>
-    <th width="3%"><input type="checkbox" id="checkAll" aria-label="Select all"></th>
+    <th width="3%"><?php if (can('editor')): ?><input type="checkbox" id="checkAll" aria-label="Select all"><?php endif; ?></th>
     <th width="25%">Title</th>
     <th width="13%">Theme</th>
     <th width="13%">Newspaper</th>
@@ -472,10 +481,12 @@ button.btn{border:none;cursor:pointer;font-family:inherit;}
 <?php endif; ?>
 <?php foreach ($rows as $row): ?>
 <tr>
-    <td><input type="checkbox" name="ids[]" value="<?= (int)$row['id'] ?>" class="row-check" aria-label="Select"></td>
+    <td><?php if (can('editor')): ?><input type="checkbox" name="ids[]" value="<?= (int)$row['id'] ?>" class="row-check" aria-label="Select"><?php endif; ?></td>
     <td>
         <div class="doc-title"><?= e($row['title']) ?></div>
-        <div class="views"><?= count(document_files($row['file_path'])) ?> file(s) · <?= number_format((int)$row['views']) ?> views</div>
+        <div class="views"><?= count(document_files($row['file_path'])) ?> file(s) · <?= number_format((int)$row['views']) ?> views ·
+            <span title="Text search inside the scan">text: <?= e(OCR_STATUSES[$row['ocr_status']] ?? $row['ocr_status']) ?></span>
+            · <?= can('admin') ? '<a href="log.php?doc=' . (int)$row['id'] . '">history</a>' : '' ?></div>
     </td>
     <td><?= $row['theme'] ? '<span class="badge badge-theme">' . e($row['theme']) . '</span>' : '—' ?></td>
     <td><?= $row['newspaper'] ? '<span class="badge badge-paper">' . e($row['newspaper']) . '</span>' : '—' ?></td>
@@ -484,10 +495,12 @@ button.btn{border:none;cursor:pointer;font-family:inherit;}
     <td>
         <div class="action-group">
             <a class="btn view-btn" href="admin_view.php?id=<?= (int)$row['id'] ?>" target="_blank" rel="noopener">View</a>
-            <a class="btn edit-btn" href="edit.php?id=<?= (int)$row['id'] ?>">Edit</a>
+            <?php if (can('editor')): ?><a class="btn edit-btn" href="edit.php?id=<?= (int)$row['id'] ?>">Edit</a><?php endif; ?>
             <a class="btn download-btn" href="download.php?id=<?= (int)$row['id'] ?>">Download</a>
+            <?php if (can('editor')): ?>
             <button type="submit" class="btn delete-btn" name="delete" value="<?= (int)$row['id'] ?>"
                     onclick="return confirm('Delete “<?= e(addslashes($row['title'])) ?>” and its files?')">Delete</button>
+            <?php endif; ?>
         </div>
     </td>
 </tr>
@@ -517,6 +530,7 @@ $('#newspaper').select2({ placeholder: 'Search Newspaper...', allowClear: true, 
     var all = document.getElementById('checkAll'),
         boxes = document.querySelectorAll('.row-check'),
         bulk = document.getElementById('bulkDelete');
+    if (!bulk) return;
     function sync() {
         var n = Array.prototype.filter.call(boxes, function (b) { return b.checked; }).length;
         bulk.disabled = n === 0;

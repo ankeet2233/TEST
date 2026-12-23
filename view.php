@@ -22,6 +22,7 @@ if (empty($_SESSION['viewed'][$id])) {
     $row['views']++;
 }
 
+$q      = trim((string)($_GET['q'] ?? ''));   // search term the visitor came from
 $files  = document_files($row['file_path']);
 $images = array_values(array_filter($files, 'is_image_file'));
 $pdfs   = array_values(array_filter($files, fn($f) => file_ext($f) === 'pdf'));
@@ -55,9 +56,10 @@ $extraHead = [
     '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/viewerjs@1.11.6/dist/viewer.min.css">',
     '<meta property="og:title" content="' . e($row['title']) . '">',
     '<meta property="og:description" content="' . e($pageDescription) . '">',
-    $images ? '<meta property="og:image" content="' . e(dirname($permalink) . '/' . config('upload_url') . $images[0]) . '">' : '',
+    ($og = document_thumb($row)) ? '<meta property="og:image" content="' . e(dirname($permalink) . '/' . strtok($og, '?')) . '">' : '',
 ];
 $extraScripts = [
+    $pdfs ? '<script type="module" src="assets/js/pdf-viewer.js?v=1"></script>' : '',
     '<script src="https://cdn.jsdelivr.net/npm/viewerjs@1.11.6/dist/viewer.min.js"></script>',
     <<<'JS'
 <script>
@@ -106,7 +108,7 @@ include __DIR__ . '/includes/public_header.php';
                     <?php if (count($images) > 1): ?>
                         <div class="thumb-strip mb-3 no-print">
                             <?php foreach ($images as $i => $img): ?>
-                                <img src="<?= e(config('upload_url') . $img) ?>" alt="Page <?= $i + 1 ?>" data-open-image="<?= $i ?>" loading="lazy">
+                                <img src="<?= e(thumb_url($img)) ?>" alt="Page <?= $i + 1 ?>" data-open-image="<?= $i ?>" loading="lazy">
                             <?php endforeach; ?>
                         </div>
                     <?php endif; ?>
@@ -120,13 +122,28 @@ include __DIR__ . '/includes/public_header.php';
                 <?php endif; ?>
 
                 <?php foreach ($pdfs as $pdf): ?>
-                    <object class="pdf-frame" data="<?= e(config('upload_url') . $pdf) ?>#view=FitH" type="application/pdf">
-                        <div class="alert alert-info">
-                            Your browser cannot display PDFs inline.
-                            <a href="<?= e(config('upload_url') . $pdf) ?>" target="_blank" rel="noopener">Open the PDF</a>.
-                        </div>
-                    </object>
+                    <div class="pdfjs" data-pdf="<?= e(config('upload_url') . $pdf) ?>">
+                        <!-- Shown until PDF.js loads, or if it can't -->
+                        <object class="pdf-frame" data="<?= e(config('upload_url') . $pdf) ?>#view=FitH" type="application/pdf">
+                            <div class="alert alert-info m-3">
+                                Your browser cannot display PDFs inline.
+                                <a href="<?= e(config('upload_url') . $pdf) ?>" target="_blank" rel="noopener">Open the PDF</a>.
+                            </div>
+                        </object>
+                    </div>
                 <?php endforeach; ?>
+
+                <?php if (!empty($row['ocr_text'])):
+                    $qInText = $q !== '' && mb_stripos($row['ocr_text'], $q) !== false; ?>
+                    <details class="ocr-panel mt-3" <?= $qInText ? 'open' : '' ?>>
+                        <summary>📝 Text of this cutting<?= $qInText ? ' — “' . e($q) . '” found' : '' ?></summary>
+                        <p class="small text-muted mt-2 mb-0">
+                            Read automatically from the scan<?= $row['ocr_status'] === 'manual' ? ' and checked by library staff' : ', so it may contain mistakes. Always check against the image' ?>.
+                        </p>
+                        <div class="ocr-text" id="ocrText"><?= hl($row['ocr_text'], $q) ?></div>
+                        <button type="button" class="btn btn-sm btn-ksl-outline mt-2 no-print" data-copy="#ocrText">📋 Copy text</button>
+                    </details>
+                <?php endif; ?>
 
                 <?php if (!$files): ?>
                     <div class="alert alert-warning">No files are attached to this document.</div>
@@ -163,10 +180,10 @@ include __DIR__ . '/includes/public_header.php';
             <?php if ($related): ?>
             <section class="panel related no-print">
                 <h2 class="h6 text-uppercase text-muted">Related cuttings</h2>
-                <?php foreach ($related as $r): $c = document_cover($r); ?>
+                <?php foreach ($related as $r): $c = document_thumb($r); ?>
                     <a href="view.php?id=<?= (int)$r['id'] ?>" class="item">
                         <?php if ($c): ?>
-                            <img src="<?= e(config('upload_url') . $c) ?>" alt="" loading="lazy">
+                            <img src="<?= e($c) ?>" alt="" loading="lazy">
                         <?php else: ?>
                             <span class="ph">PDF</span>
                         <?php endif; ?>

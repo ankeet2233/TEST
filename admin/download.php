@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-require_admin();
+$me = require_login('viewer');
 
 $id  = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $row = $id ? db_one('SELECT id, title, file_path FROM uploads WHERE id = ?', [$id]) : null;

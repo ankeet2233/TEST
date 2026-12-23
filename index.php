@@ -32,9 +32,10 @@ $where  = ['1=1'];
 $params = [];
 
 if ($search !== '') {
-    $where[] = '(title LIKE ? OR description LIKE ? OR author LIKE ? OR theme LIKE ? OR newspaper LIKE ?)';
+    // Also searches the text read from the scans (OCR)
+    $where[] = '(title LIKE ? OR description LIKE ? OR author LIKE ? OR theme LIKE ? OR newspaper LIKE ? OR ocr_text LIKE ?)';
     $like = '%' . addcslashes($search, '%_\\') . '%';
-    array_push($params, $like, $like, $like, $like, $like);
+    array_push($params, $like, $like, $like, $like, $like, $like);
 }
 if ($theme !== '') {
     $where[] = 'theme = ?';
@@ -63,7 +64,7 @@ $page       = min($page, $totalPages);
 $start      = ($page - 1) * $limit;
 
 $rows = db_all(
-    "SELECT id, title, theme, newspaper, author, upload_date, file_path, views
+    "SELECT id, title, theme, newspaper, author, upload_date, file_path, views, " . ($search !== '' ? 'ocr_text, description' : 'NULL AS ocr_text, NULL AS description') . "
      FROM uploads $whereSql ORDER BY {$sorts[$sort][1]} LIMIT ?, ?",
     array_merge($params, [$start, $limit])
 );
@@ -81,20 +82,6 @@ $headerStats = [
     'newspapers' => db_value("SELECT COUNT(DISTINCT newspaper) FROM uploads WHERE newspaper <> ''"),
 ];
 
-/** Highlight the search term inside already-escaped text. */
-function hl(string $text, string $term): string
-{
-    if ($term === '') {
-        return e($text);
-    }
-    $parts = preg_split('/(' . preg_quote($term, '/') . ')/iu', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
-    $out = '';
-    foreach ($parts as $i => $part) {
-        $out .= $i % 2 ? '<mark>' . e($part) . '</mark>' : e($part);
-    }
-    return $out;
-}
-
 $pageTitle = $hasFilters ? "Search results – KSL Library Portal" : 'KSL Library Portal';
 include __DIR__ . '/includes/public_header.php';
 ?>
@@ -106,7 +93,7 @@ include __DIR__ . '/includes/public_header.php';
                 <div class="col-lg-4 col-md-12">
                     <label class="form-label" for="search">Search</label>
                     <input type="search" id="search" name="search" class="form-control"
-                           placeholder="Title, author, theme…  (press / to focus)" value="<?= e($search) ?>">
+                           placeholder="Words in the title, author or the cutting itself…  (press / to focus)" value="<?= e($search) ?>">
                 </div>
                 <div class="col-lg-2 col-md-6">
                     <label class="form-label" for="theme">Theme</label>
@@ -192,18 +179,25 @@ include __DIR__ . '/includes/public_header.php';
 
     <?php foreach ($rows as $row):
         $files = document_files($row['file_path']);
-        $cover = document_cover($row);
+        $thumb = document_thumb($row);
+        // Where did the search term match? Show a snippet if only inside the scan text
+        $inMeta  = $search !== '' && mb_stripos(implode(' ', [$row['title'], $row['theme'], $row['newspaper'], $row['author']]), $search) !== false;
+        $snippet = ($search !== '' && !$inMeta) ? (text_snippet($row['description'], $search) ?? text_snippet($row['ocr_text'], $search)) : null;
+        $snippetFromScan = $snippet !== null && text_snippet($row['description'], $search) === null;
+        $link = 'view.php?id=' . (int)$row['id'] . ($search !== '' ? '&q=' . rawurlencode($search) : '');
     ?>
         <div class="col-xl-3 col-lg-4 col-md-6 mb-4">
             <article class="news-card">
-                <a class="news-image" href="view.php?id=<?= (int)$row['id'] ?>" tabindex="-1" aria-hidden="true">
-                    <?php if ($cover): ?>
-                        <img src="<?= e(config('upload_url') . $cover) ?>" alt="" loading="lazy" decoding="async">
+                <a class="news-image" href="<?= e($link) ?>" tabindex="-1" aria-hidden="true">
+                    <?php if ($thumb): ?>
+                        <img src="<?= e($thumb) ?>" alt="" loading="lazy" decoding="async">
                     <?php else: ?>
                         <div class="pdf-ph"><img src="assets/img/pdf.svg" alt="" style="width:72px;height:72px;object-fit:contain"><div>PDF document</div></div>
                     <?php endif; ?>
                     <?php if (count($files) > 1): ?>
                         <span class="file-badge"><?= count($files) ?> files</span>
+                    <?php elseif ($thumb && !document_cover($row)): ?>
+                        <span class="file-badge">PDF</span>
                     <?php endif; ?>
                 </a>
 
@@ -222,7 +216,14 @@ include __DIR__ . '/includes/public_header.php';
                     <div><strong>Date:</strong> <time datetime="<?= e($row['upload_date']) ?>"><?= e(format_date($row['upload_date'])) ?></time></div>
                 </div>
 
-                <a href="view.php?id=<?= (int)$row['id'] ?>" class="view-btn">View Cutting</a>
+                <?php if ($snippet): ?>
+                    <div class="match-snippet">
+                        <span class="match-label"><?= $snippetFromScan ? '🔍 Found in the scanned text' : '🔍 Found in the summary' ?></span>
+                        <?= hl($snippet, $search) ?>
+                    </div>
+                <?php endif; ?>
+
+                <a href="<?= e($link) ?>" class="view-btn">View Cutting</a>
             </article>
         </div>
     <?php endforeach; ?>

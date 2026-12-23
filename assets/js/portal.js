@@ -65,3 +65,9 @@
         });
     });
 })();
+
+/* Scroll to the first highlighted match in the OCR text */
+document.addEventListener('DOMContentLoaded', function () {
+    var m = document.querySelector('#ocrText mark');
+    if (m) setTimeout(function () { m.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 400);
+});
